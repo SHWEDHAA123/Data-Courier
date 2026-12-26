@@ -11,43 +11,33 @@
   const WIDTH = 960;
   const HEIGHT = 540;
   const keys = new Set();
-  const START_NODE = { x: 480, y: 390 };
-  const networkNodes = [
-    { x: 82, y: 126, label: "N-01" },
-    { x: 226, y: 104 },
-    { x: 372, y: 142, label: "N-03" },
-    { x: 526, y: 105 },
-    { x: 690, y: 137, label: "N-05" },
-    { x: 864, y: 112 },
-    { x: 96, y: 404 },
-    { x: 250, y: 438, label: "N-07" },
-    { x: 427, y: 403 },
-    { x: 608, y: 438, label: "N-09" },
-    { x: 790, y: 405 },
-    { x: 875, y: 438 },
-    { ...START_NODE, label: "START", isStart: true },
-  ];
-  const PACKET_NODE_INDICES = [2, 7, 10];
+  const LEVEL_ONE = {
+    startNodeIndex: 0,
+    nodes: [
+      { x: 120, y: 360, label: "START", isStart: true },
+      { x: 330, y: 360, label: "GATE" },
+      { x: 540, y: 360, label: "DATA" },
+      { x: 750, y: 360, label: "RELAY" },
+      { x: 830, y: 180 },
+    ],
+    links: [[0, 1], [1, 2], [2, 3], [3, 4]],
+    packetNodeIndices: [2],
+    deliveryNodeIndex: 4,
+    pathCycleSeconds: 8,
+    pathClosedSeconds: 2,
+    dynamicRouteOffsets: new Map([["1-2", 0]]),
+    obstacles: [],
+  };
+  const START_NODE = LEVEL_ONE.nodes[LEVEL_ONE.startNodeIndex];
+  const networkNodes = LEVEL_ONE.nodes;
+  const PACKET_NODE_INDICES = LEVEL_ONE.packetNodeIndices;
   const packets = PACKET_NODE_INDICES.map((nodeIndex) => ({ nodeIndex, collected: false }));
-  const DELIVERY_NODE_INDEX = 5;
-  const networkLinks = [
-    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
-    [6, 7], [7, 8], [8, 9], [9, 10], [10, 11],
-    [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11],
-    [1, 8], [3, 10], [8, 12], [12, 9],
-  ];
-  const PATH_CYCLE_SECONDS = 12;
-  const PATH_CLOSED_SECONDS = 4;
-  const dynamicRouteOffsets = new Map([
-    ["2-8", 3],
-    ["1-8", 6],
-    ["3-9", 0],
-    ["9-10", 9],
-  ]);
-  const networkObstacles = [
-    { routeKey: "7-8", switchId: "A", switchNodeIndex: 6 },
-    { routeKey: "4-10", switchId: "B", switchNodeIndex: 11 },
-  ];
+  const DELIVERY_NODE_INDEX = LEVEL_ONE.deliveryNodeIndex;
+  const networkLinks = LEVEL_ONE.links;
+  const PATH_CYCLE_SECONDS = LEVEL_ONE.pathCycleSeconds;
+  const PATH_CLOSED_SECONDS = LEVEL_ONE.pathClosedSeconds;
+  const dynamicRouteOffsets = LEVEL_ONE.dynamicRouteOffsets;
+  const networkObstacles = LEVEL_ONE.obstacles;
   const switches = networkObstacles.map((obstacle) => ({
     id: obstacle.switchId,
     nodeIndex: obstacle.switchNodeIndex,
@@ -83,7 +73,7 @@
 
     const offset = dynamicRouteOffsets.get(routeKey);
     if (offset === undefined) return { blocked: false, reason: null, remaining: 0 };
-    const cyclePosition = (visualTime + offset) % PATH_CYCLE_SECONDS;
+    const cyclePosition = (pathTime + offset) % PATH_CYCLE_SECONDS;
     if (cyclePosition < PATH_CLOSED_SECONDS) {
       return {
         blocked: true,
@@ -121,6 +111,7 @@
   let collectedPackets = 0;
   let deliveryTime = 0;
   let visualTime = 0;
+  let pathTime = 0;
   let trailTimer = 0;
   let previousTime = 0;
   let animationId = 0;
@@ -316,7 +307,9 @@
           ? "rgba(190, 255, 227, 0.9)"
           : "rgba(132, 167, 190, 0.55)";
         context.font = "8px 'DM Mono', monospace";
-        context.fillText(node.label, node.x + 10, node.y - 7);
+        const labelX = node.label === "DATA" ? node.x - 16 : node.x + 10;
+        const labelY = node.label === "DATA" ? node.y - 20 : node.y - 7;
+        context.fillText(node.label, labelX, labelY);
       }
     }
     context.restore();
@@ -384,10 +377,10 @@
     context.font = "8px 'DM Mono', monospace";
     context.letterSpacing = "1px";
     context.fillStyle = "rgba(117, 153, 177, 0.6)";
-    context.fillText("UPLINK / NODE MAP", 43, 91);
+    context.fillText("LEVEL 01 / TRAINING ROUTE", 43, 91);
     context.fillText(`ROUTES CYCLE / ${PATH_CYCLE_SECONDS} SEC`, 176, 91);
     context.fillText("ROUTE KEY", 43, HEIGHT - 39);
-    context.fillText("SECTOR 04 : DYNAMIC LINKS", WIDTH - 221, HEIGHT - 39);
+    context.fillText("ONE PACKET / ONE DELIVERY", WIDTH - 221, HEIGHT - 39);
 
     context.strokeStyle = "rgba(67, 120, 146, 0.42)";
     context.beginPath();
@@ -614,6 +607,7 @@
     context.fillStyle = "#dceaf5";
     context.font = "8px 'DM Mono', monospace";
     context.textAlign = "center";
+    context.fillText("DELIVERY", 0, -27);
     context.fillText(unlocked ? "READY" : "LOCKED", 0, 34);
     context.restore();
   }
@@ -623,13 +617,13 @@
     context.font = "11px 'DM Mono', monospace";
     context.letterSpacing = "1px";
     context.fillStyle = "#688197";
-    context.fillText("COURIER LINK", 42, 52);
+    context.fillText("LEVEL 01 / COURIER LINK", 42, 52);
     context.fillStyle = "#6cf7bd";
     context.fillText(
       state === "playing"
         ? collectedPackets === packets.length
-          ? "DELIVERY READY"
-          : "ACTIVE"
+          ? "DELIVER PACKET"
+          : "COLLECT PACKET"
         : state === "over"
           ? "SIGNAL LOST"
           : state === "delivered"
@@ -643,6 +637,47 @@
     context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
     context.font = "bold 20px 'DM Mono', monospace";
     context.fillText(`${collectedPackets} / ${packets.length}`, WIDTH - 155, 78);
+    context.restore();
+  }
+
+  function drawLevelOneIntro() {
+    context.save();
+    context.fillStyle = "rgba(3, 8, 17, 0.78)";
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.fillStyle = "rgba(8, 18, 30, 0.96)";
+    context.fillRect(130, 96, 700, 348);
+    context.strokeStyle = "rgba(33, 215, 231, 0.72)";
+    context.lineWidth = 1;
+    context.strokeRect(130.5, 96.5, 699, 347);
+    context.fillStyle = "#21d7e7";
+    context.fillRect(130, 96, 44, 2);
+
+    context.textAlign = "center";
+    context.fillStyle = "#6cf7bd";
+    context.font = "10px 'DM Mono', monospace";
+    context.letterSpacing = "2px";
+    context.fillText("G0452  /  COURIER TRAINING", WIDTH / 2, 139);
+    context.fillStyle = "#e5f7ff";
+    context.font = "600 34px 'Space Grotesk', sans-serif";
+    context.letterSpacing = "0";
+    context.fillText("LEVEL 01: FIRST DELIVERY", WIDTH / 2, 190);
+
+    context.textAlign = "left";
+    context.fillStyle = "#b8cbd9";
+    context.font = "12px 'DM Mono', monospace";
+    context.fillText("01  FOLLOW THE CONNECTED ROUTE TO THE DATA NODE", 205, 244);
+    context.fillText("02  ARRIVE ON THE GLOWING PACKET TO COLLECT IT", 205, 278);
+    context.fillText("03  REACH THE TERMINAL TO COMPLETE DELIVERY", 205, 312);
+
+    context.textAlign = "center";
+    context.fillStyle = "#f2ae72";
+    context.font = "10px 'DM Mono', monospace";
+    context.fillText("AMBER PATHS ARE CLOSED. WAIT FOR CYAN, THEN MOVE.", WIDTH / 2, 350);
+    context.fillStyle = "#7892a7";
+    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 374);
+    context.fillStyle = "#21d7e7";
+    context.font = "500 12px 'DM Mono', monospace";
+    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 410);
     context.restore();
   }
 
@@ -707,7 +742,7 @@
     context.fillText("DELIVERY CONFIRMED", 0, 92);
     context.fillStyle = "#83a1b7";
     context.font = "13px 'DM Mono', monospace";
-    context.fillText("MANIFEST SECURED  /  TERMINAL 05", 0, 119);
+    context.fillText("PACKET SECURED  /  LEVEL 01 COMPLETE", 0, 119);
     context.fillStyle = "#6cf7bd";
     context.font = "12px 'DM Mono', monospace";
     context.fillText("PRESS SPACE OR ENTER TO RUN AGAIN", 0, 158);
@@ -717,6 +752,7 @@
   function startGame() {
     collectedPackets = 0;
     deliveryTime = 0;
+    pathTime = 0;
     for (const packet of packets) packet.collected = false;
     for (const routeSwitch of switches) routeSwitch.openUntil = 0;
     player.x = START_NODE.x;
@@ -791,6 +827,7 @@
 
   function update(delta) {
     if (state !== "playing") return;
+    pathTime += delta;
     trailTimer -= delta;
 
     for (let index = playerTrail.length - 1; index >= 0; index -= 1) {
@@ -849,7 +886,7 @@
     drawPlayerPacket();
 
     if (state === "ready") {
-      drawOverlay("DATA COURIER", "The network is waiting for its runner.", "PRESS SPACE OR ENTER TO DEPLOY");
+      drawLevelOneIntro();
     } else if (state === "over") {
       drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
     } else if (state === "delivered") {
