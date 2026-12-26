@@ -19,14 +19,16 @@
       { x: 540, y: 360, label: "DATA" },
       { x: 750, y: 360, label: "RELAY" },
       { x: 830, y: 180 },
+      { x: 330, y: 170 },
     ],
-    links: [[0, 1], [1, 2], [2, 3], [3, 4]],
+    links: [[0, 1], [1, 2], [2, 3], [3, 4], [1, 5]],
     packetNodeIndices: [2],
     deliveryNodeIndex: 4,
     pathCycleSeconds: 8,
     pathClosedSeconds: 2,
     dynamicRouteOffsets: new Map([["1-2", 0]]),
     obstacles: [],
+    switches: [{ id: "A", nodeIndex: 5, routeKey: "1-2", openDuration: 8 }],
   };
   const START_NODE = LEVEL_ONE.nodes[LEVEL_ONE.startNodeIndex];
   const networkNodes = LEVEL_ONE.nodes;
@@ -38,11 +40,8 @@
   const PATH_CLOSED_SECONDS = LEVEL_ONE.pathClosedSeconds;
   const dynamicRouteOffsets = LEVEL_ONE.dynamicRouteOffsets;
   const networkObstacles = LEVEL_ONE.obstacles;
-  const switches = networkObstacles.map((obstacle) => ({
-    id: obstacle.switchId,
-    nodeIndex: obstacle.switchNodeIndex,
-    routeKey: obstacle.routeKey,
-    openDuration: 8,
+  const switches = LEVEL_ONE.switches.map((routeSwitch) => ({
+    ...routeSwitch,
     openUntil: 0,
   }));
 
@@ -54,25 +53,28 @@
 
   function getRouteStatus(routeKey) {
     const routeSwitch = switches.find((item) => item.routeKey === routeKey);
-    if (routeSwitch) {
-      if (routeSwitch.openUntil > visualTime) {
-        return {
-          blocked: false,
-          reason: null,
-          remaining: routeSwitch.openUntil - visualTime,
-        };
-      }
+    if (routeSwitch && routeSwitch.openUntil > pathTime) {
       return {
-        blocked: true,
-        reason: "switch",
-        remaining: 0,
+        blocked: false,
+        reason: "switchOpen",
+        remaining: routeSwitch.openUntil - pathTime,
         switchId: routeSwitch.id,
-        switchNodeIndex: routeSwitch.nodeIndex,
       };
     }
 
     const offset = dynamicRouteOffsets.get(routeKey);
-    if (offset === undefined) return { blocked: false, reason: null, remaining: 0 };
+    if (offset === undefined) {
+      return routeSwitch
+        ? {
+          blocked: true,
+          reason: "switch",
+          remaining: 0,
+          switchId: routeSwitch.id,
+          switchNodeIndex: routeSwitch.nodeIndex,
+        }
+        : { blocked: false, reason: null, remaining: 0 };
+    }
+
     const cyclePosition = (pathTime + offset) % PATH_CYCLE_SECONDS;
     if (cyclePosition < PATH_CLOSED_SECONDS) {
       return {
@@ -335,7 +337,7 @@
   function drawSwitches() {
     for (const routeSwitch of switches) {
       const node = networkNodes[routeSwitch.nodeIndex];
-      const remaining = Math.max(0, routeSwitch.openUntil - visualTime);
+      const remaining = Math.max(0, routeSwitch.openUntil - pathTime);
       const isActive = remaining > 0;
       const color = isActive ? "#6cf7bd" : "#f2ae72";
 
@@ -623,6 +625,8 @@
       state === "playing"
         ? collectedPackets === packets.length
           ? "DELIVER PACKET"
+          : switches.some((routeSwitch) => routeSwitch.openUntil > pathTime)
+            ? "GATE OPEN"
           : "COLLECT PACKET"
         : state === "over"
           ? "SIGNAL LOST"
@@ -665,19 +669,20 @@
     context.textAlign = "left";
     context.fillStyle = "#b8cbd9";
     context.font = "12px 'DM Mono', monospace";
-    context.fillText("01  FOLLOW THE CONNECTED ROUTE TO THE DATA NODE", 205, 244);
-    context.fillText("02  ARRIVE ON THE GLOWING PACKET TO COLLECT IT", 205, 278);
-    context.fillText("03  REACH THE TERMINAL TO COMPLETE DELIVERY", 205, 312);
+    context.fillText("01  FOLLOW THE CONNECTED ROUTE TO THE DATA NODE", 205, 235);
+    context.fillText("02  ARRIVE ON THE GLOWING PACKET TO COLLECT IT", 205, 267);
+    context.fillText("03  TOUCH SWITCH A TO OPEN THE GATED PATH", 205, 299);
+    context.fillText("04  REACH THE TERMINAL TO COMPLETE DELIVERY", 205, 331);
 
     context.textAlign = "center";
     context.fillStyle = "#f2ae72";
     context.font = "10px 'DM Mono', monospace";
-    context.fillText("AMBER PATHS ARE CLOSED. WAIT FOR CYAN, THEN MOVE.", WIDTH / 2, 350);
+    context.fillText("AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC.", WIDTH / 2, 365);
     context.fillStyle = "#7892a7";
-    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 374);
+    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 387);
     context.fillStyle = "#21d7e7";
     context.font = "500 12px 'DM Mono', monospace";
-    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 410);
+    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 418);
     context.restore();
   }
 
@@ -805,7 +810,7 @@
   function resolveNodeCollision(nodeIndex) {
     for (const routeSwitch of switches) {
       if (routeSwitch.nodeIndex === nodeIndex) {
-        routeSwitch.openUntil = visualTime + routeSwitch.openDuration;
+        routeSwitch.openUntil = pathTime + routeSwitch.openDuration;
       }
     }
 
