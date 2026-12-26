@@ -156,7 +156,12 @@
     targetNodeIndex: null,
   };
   const playerTrail = [];
+  const effectParticles = [];
   let queuedDirection = null;
+  let audioContext = null;
+  let masterGain = null;
+  let audioEnabled = true;
+  let lastBlockedFeedbackTime = -Infinity;
 
   let state = "ready";
   let collectedPackets = 0;
@@ -185,6 +190,177 @@
       0,
       0,
     );
+  }
+
+  function startAmbientMusic() {
+    const filter = audioContext.createBiquadFilter();
+    const musicGain = audioContext.createGain();
+    filter.type = "lowpass";
+    filter.frequency.value = 520;
+    musicGain.gain.value = 0.024;
+    filter.connect(musicGain);
+    musicGain.connect(masterGain);
+
+    for (const [index, frequency] of [110, 130.81, 164.81, 220].entries()) {
+      const oscillator = audioContext.createOscillator();
+      const voiceGain = audioContext.createGain();
+      oscillator.type = index % 2 === 0 ? "sine" : "triangle";
+      oscillator.frequency.value = frequency;
+      voiceGain.gain.value = 0.3;
+      oscillator.connect(voiceGain);
+      voiceGain.connect(filter);
+      oscillator.start();
+    }
+
+    const swell = audioContext.createOscillator();
+    const swellGain = audioContext.createGain();
+    swell.frequency.value = 0.08;
+    swellGain.gain.value = 0.008;
+    swell.connect(swellGain);
+    swellGain.connect(musicGain.gain);
+    swell.start();
+  }
+
+  function initializeAudio() {
+    if (!audioEnabled) return;
+    if (!audioContext) {
+      if (typeof window.AudioContext !== "function") {
+        console.warn("Web Audio API is unavailable; game audio is disabled.");
+        audioEnabled = false;
+        return;
+      }
+
+      try {
+        audioContext = new window.AudioContext();
+        masterGain = audioContext.createGain();
+        masterGain.gain.value = 0.32;
+        masterGain.connect(audioContext.destination);
+        startAmbientMusic();
+      } catch (error) {
+        console.error("Data Courier audio initialization failed.", error);
+        audioContext = null;
+        masterGain = null;
+        audioEnabled = false;
+        return;
+      }
+    }
+
+    if (audioContext.state === "suspended") {
+      audioContext.resume().catch((error) => {
+        console.error("Data Courier audio could not resume.", error);
+      });
+    }
+  }
+
+  function setAudioEnabled(enabled) {
+    audioEnabled = enabled;
+    if (audioEnabled) {
+      initializeAudio();
+      if (audioContext && masterGain) {
+        masterGain.gain.setTargetAtTime(0.32, audioContext.currentTime, 0.04);
+      }
+    } else if (audioContext && masterGain) {
+      masterGain.gain.setValueAtTime(0, audioContext.currentTime);
+      if (audioContext.state === "running") {
+        const contextToSuspend = audioContext;
+        contextToSuspend.suspend().then(() => {
+          if (audioEnabled && !document.hidden && contextToSuspend.state === "suspended") {
+            return contextToSuspend.resume();
+          }
+        }).catch((error) => {
+          console.error("Data Courier audio could not suspend.", error);
+        });
+      }
+    }
+  }
+
+  function playTone(startFrequency, endFrequency, duration, volume, delay = 0, type = "sine") {
+    if (!audioEnabled || !audioContext || !masterGain) return;
+
+    const startsAt = audioContext.currentTime + delay;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(startFrequency, startsAt);
+    if (endFrequency !== startFrequency) {
+      oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startsAt + duration);
+    }
+    gain.gain.setValueAtTime(0.0001, startsAt);
+    gain.gain.exponentialRampToValueAtTime(volume, startsAt + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + duration);
+    oscillator.connect(gain);
+    gain.connect(masterGain);
+    oscillator.start(startsAt);
+    oscillator.stop(startsAt + duration + 0.02);
+  }
+
+  function playSoundEffect(effect) {
+    if (!audioEnabled || !audioContext) return;
+
+    if (effect === "move") {
+      playTone(420, 560, 0.07, 0.035);
+    } else if (effect === "packet") {
+      playTone(660, 880, 0.13, 0.07);
+      playTone(990, 1320, 0.2, 0.055, 0.08);
+    } else if (effect === "switch") {
+      playTone(300, 520, 0.2, 0.06, 0, "triangle");
+      playTone(620, 880, 0.24, 0.05, 0.07);
+    } else if (effect === "blocked") {
+      playTone(180, 125, 0.12, 0.045, 0, "triangle");
+    } else if (effect === "delivery") {
+      playTone(523.25, 523.25, 0.38, 0.055);
+      playTone(659.25, 659.25, 0.42, 0.05, 0.08);
+      playTone(783.99, 783.99, 0.5, 0.045, 0.16);
+    }
+  }
+
+  function spawnEffectParticles(x, y, color, count) {
+    for (let index = 0; index < count; index += 1) {
+      if (effectParticles.length >= 48) effectParticles.shift();
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 35 + Math.random() * 95;
+      const life = 0.35 + Math.random() * 0.45;
+      effectParticles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        size: 1 + Math.random() * 2.2,
+        color,
+      });
+    }
+  }
+
+  function updateEffectParticles(delta) {
+    for (let index = effectParticles.length - 1; index >= 0; index -= 1) {
+      const particle = effectParticles[index];
+      particle.life -= delta;
+      if (particle.life <= 0) {
+        effectParticles.splice(index, 1);
+        continue;
+      }
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      particle.vx *= Math.max(0, 1 - delta * 2.5);
+      particle.vy *= Math.max(0, 1 - delta * 2.5);
+    }
+  }
+
+  function drawEffectParticles() {
+    context.save();
+    for (const particle of effectParticles) {
+      const opacity = particle.life / particle.maxLife;
+      context.globalAlpha = opacity;
+      context.fillStyle = particle.color;
+      context.shadowBlur = 9 * opacity;
+      context.shadowColor = particle.color;
+      context.beginPath();
+      context.arc(particle.x, particle.y, particle.size * opacity, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
   }
 
   function drawBackground(delta) {
@@ -947,6 +1123,7 @@
     player.nodeIndex = currentLevel.startNodeIndex;
     player.targetNodeIndex = null;
     playerTrail.length = 0;
+    effectParticles.length = 0;
     trailTimer = 0;
     queuedDirection = null;
   }
@@ -986,6 +1163,7 @@
     resetLevelState();
     lastLevelScore = 0;
     state = "playing";
+    initializeAudio();
   }
 
   function calculateDeliveryScore() {
@@ -1006,8 +1184,9 @@
   function getNextNode(direction) {
     let bestNodeIndex = null;
     let bestAlignment = 0.25;
+    let bestBlockedConnection = null;
+    let bestBlockedAlignment = 0.25;
     for (const connection of nodeConnections[player.nodeIndex]) {
-      if (getRouteStatus(connection.routeKey).blocked) continue;
       const candidate = networkNodes[connection.nodeIndex];
       if (
         candidate.x < player.radius ||
@@ -1020,10 +1199,28 @@
       const dx = candidate.x - player.x;
       const dy = candidate.y - player.y;
       const alignment = (dx * direction.x + dy * direction.y) / Math.hypot(dx, dy);
+      if (getRouteStatus(connection.routeKey).blocked) {
+        if (alignment > bestBlockedAlignment) {
+          bestBlockedAlignment = alignment;
+          bestBlockedConnection = { candidate, routeKey: connection.routeKey };
+        }
+        continue;
+      }
       if (alignment > bestAlignment) {
         bestAlignment = alignment;
         bestNodeIndex = connection.nodeIndex;
       }
+    }
+    if (bestBlockedConnection && bestBlockedAlignment > bestAlignment) {
+      if (visualTime - lastBlockedFeedbackTime >= 0.35) {
+        const status = getRouteStatus(bestBlockedConnection.routeKey);
+        const node = bestBlockedConnection.candidate;
+        const color = status.reason === "obstacle" ? "#ff718f" : "#f2ae72";
+        spawnEffectParticles((player.x + node.x) / 2, (player.y + node.y) / 2, color, 6);
+        playSoundEffect("blocked");
+        lastBlockedFeedbackTime = visualTime;
+      }
+      return null;
     }
     return bestNodeIndex;
   }
@@ -1038,6 +1235,9 @@
         }
         energy -= switchEnergyCost;
         routeSwitch.openUntil = pathTime + routeSwitch.openDuration;
+        const node = networkNodes[nodeIndex];
+        spawnEffectParticles(node.x, node.y, "#6cf7bd", 16);
+        playSoundEffect("switch");
       }
     }
 
@@ -1045,6 +1245,9 @@
       if (!packet.collected && packet.nodeIndex === nodeIndex) {
         packet.collected = true;
         collectedPackets += 1;
+        const node = networkNodes[nodeIndex];
+        spawnEffectParticles(node.x, node.y, "#c2aaff", 22);
+        playSoundEffect("packet");
       }
     }
 
@@ -1054,6 +1257,9 @@
     ) {
       lastLevelScore = calculateDeliveryScore();
       score += lastLevelScore;
+      const node = networkNodes[nodeIndex];
+      spawnEffectParticles(node.x, node.y, "#6cf7bd", 42);
+      playSoundEffect("delivery");
       state = "delivered";
       deliveryTime = visualTime;
     }
@@ -1072,7 +1278,13 @@
     if (player.targetNodeIndex === null) {
       const direction = queuedDirection || getHeldDirection();
       queuedDirection = null;
-      if (direction) player.targetNodeIndex = getNextNode(direction);
+      if (direction) {
+        const nextNodeIndex = getNextNode(direction);
+        if (nextNodeIndex !== null) {
+          player.targetNodeIndex = nextNodeIndex;
+          playSoundEffect("move");
+        }
+      }
     }
 
     let moving = false;
@@ -1108,7 +1320,11 @@
       trailTimer = 0.035;
     }
 
-    if (arrivedNodeIndex !== null) resolveNodeCollision(arrivedNodeIndex);
+    if (arrivedNodeIndex !== null) {
+      const node = networkNodes[arrivedNodeIndex];
+      spawnEffectParticles(node.x, node.y, "#21d7e7", 5);
+      resolveNodeCollision(arrivedNodeIndex);
+    }
     if (state === "playing" && energy <= 0) state = "depleted";
     if (state === "playing") {
       remainingTime = Math.max(0, remainingTime - delta);
@@ -1130,20 +1346,24 @@
     drawPlayerTrail();
     drawPlayerPacket();
 
-    if (state === "ready") {
-      drawLevelIntro();
-    } else if (state === "over") {
-      drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
-    } else if (state === "delivered") {
+    if (state === "delivered") {
       drawDeliveryConfirmation();
-    } else if (state === "depleted") {
-      drawOverlay("ENERGY DEPLETED", "Courier movement and switch systems are offline.", "PRESS SPACE OR ENTER TO RESTART");
-    } else if (state === "timedOut") {
-      drawOverlay(
-        "TIME EXPIRED",
-        `PACKETS SECURED: ${collectedPackets} / ${packets.length}`,
-        "PRESS SPACE OR ENTER TO RETRY",
-      );
+      drawEffectParticles();
+    } else {
+      drawEffectParticles();
+      if (state === "ready") {
+        drawLevelIntro();
+      } else if (state === "over") {
+        drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
+      } else if (state === "depleted") {
+        drawOverlay("ENERGY DEPLETED", "Courier movement and switch systems are offline.", "PRESS SPACE OR ENTER TO RESTART");
+      } else if (state === "timedOut") {
+        drawOverlay(
+          "TIME EXPIRED",
+          `PACKETS SECURED: ${collectedPackets} / ${packets.length}`,
+          "PRESS SPACE OR ENTER TO RETRY",
+        );
+      }
     }
   }
 
@@ -1152,6 +1372,7 @@
     previousTime = timestamp;
     visualTime += delta;
     update(delta);
+    updateEffectParticles(delta);
     render(delta);
     animationId = window.requestAnimationFrame(frame);
   }
@@ -1160,6 +1381,11 @@
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) {
       event.preventDefault();
+    }
+    if (key === "m") {
+      event.preventDefault();
+      setAudioEnabled(!audioEnabled);
+      return;
     }
 
     const directionByKey = {
@@ -1197,7 +1423,23 @@
   }
 
   function handleVisibilityChange() {
-    if (document.hidden) keys.clear();
+    if (document.hidden) {
+      keys.clear();
+      if (audioContext && audioContext.state === "running") {
+        const contextToSuspend = audioContext;
+        contextToSuspend.suspend().then(() => {
+          if (audioEnabled && !document.hidden && contextToSuspend.state === "suspended") {
+            return contextToSuspend.resume();
+          }
+        }).catch((error) => {
+          console.error("Data Courier audio could not suspend.", error);
+        });
+      }
+    } else if (audioEnabled && audioContext && audioContext.state === "suspended") {
+      audioContext.resume().catch((error) => {
+        console.error("Data Courier audio could not resume.", error);
+      });
+    }
   }
 
   window.addEventListener("resize", resizeCanvas);
@@ -1210,5 +1452,10 @@
 
   window.addEventListener("pagehide", () => {
     window.cancelAnimationFrame(animationId);
+    if (audioContext && audioContext.state !== "closed") {
+      audioContext.close().catch((error) => {
+        console.error("Data Courier audio could not close.", error);
+      });
+    }
   }, { once: true });
 })();
