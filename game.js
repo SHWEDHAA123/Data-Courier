@@ -36,10 +36,35 @@
     [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11],
     [1, 8], [3, 10], [8, 12], [12, 9],
   ];
+  const PATH_CYCLE_SECONDS = 12;
+  const PATH_CLOSED_SECONDS = 4;
+  const dynamicRouteOffsets = new Map([
+    ["7-8", 0],
+    ["2-8", 3],
+    ["1-8", 6],
+    ["4-10", 9],
+  ]);
+
+  function getRouteKey(firstNodeIndex, secondNodeIndex) {
+    return firstNodeIndex < secondNodeIndex
+      ? `${firstNodeIndex}-${secondNodeIndex}`
+      : `${secondNodeIndex}-${firstNodeIndex}`;
+  }
+
+  function getBlockedTimeRemaining(routeKey) {
+    const offset = dynamicRouteOffsets.get(routeKey);
+    if (offset === undefined) return 0;
+    const cyclePosition = (visualTime + offset) % PATH_CYCLE_SECONDS;
+    return cyclePosition < PATH_CLOSED_SECONDS
+      ? PATH_CLOSED_SECONDS - cyclePosition
+      : 0;
+  }
+
   const nodeConnections = networkNodes.map(() => []);
   for (const [fromIndex, toIndex] of networkLinks) {
-    nodeConnections[fromIndex].push(toIndex);
-    nodeConnections[toIndex].push(fromIndex);
+    const routeKey = getRouteKey(fromIndex, toIndex);
+    nodeConnections[fromIndex].push({ nodeIndex: toIndex, routeKey });
+    nodeConnections[toIndex].push({ nodeIndex: fromIndex, routeKey });
   }
   const particles = Array.from({ length: 85 }, () => ({
     x: Math.random() * WIDTH,
@@ -133,22 +158,32 @@
       const [fromIndex, toIndex] = networkLinks[index];
       const linkStart = networkNodes[fromIndex];
       const linkEnd = networkNodes[toIndex];
+      const routeKey = getRouteKey(fromIndex, toIndex);
       const isActive = player.targetNodeIndex !== null && (
         fromIndex === player.nodeIndex && toIndex === player.targetNodeIndex ||
         toIndex === player.nodeIndex && fromIndex === player.targetNodeIndex
       );
+      const blockedTime = getBlockedTimeRemaining(routeKey);
+      const isTemporarilyBlocked = blockedTime > 0 && !isActive;
       const isAvailable = player.targetNodeIndex === null &&
+        blockedTime === 0 &&
         (fromIndex === player.nodeIndex || toIndex === player.nodeIndex);
       const color = isActive
         ? "108, 247, 189"
+        : isTemporarilyBlocked
+          ? "242, 174, 114"
         : isAvailable
           ? "33, 215, 231"
           : "63, 91, 112";
-      const opacity = isActive ? 0.94 : isAvailable ? 0.72 : 0.2;
+      const opacity = isActive || isTemporarilyBlocked
+        ? 0.92
+        : isAvailable
+          ? 0.72
+          : 0.2;
 
-      if (isActive || isAvailable) {
-        context.strokeStyle = `rgba(${color}, ${isActive ? 0.2 : 0.1})`;
-        context.lineWidth = isActive ? 9 : 6;
+      if (isActive || isAvailable || isTemporarilyBlocked) {
+        context.strokeStyle = `rgba(${color}, ${isActive || isTemporarilyBlocked ? 0.14 : 0.1})`;
+        context.lineWidth = isActive ? 9 : isTemporarilyBlocked ? 5 : 6;
         context.beginPath();
         context.moveTo(linkStart.x, linkStart.y);
         context.lineTo(linkEnd.x, linkEnd.y);
@@ -156,11 +191,29 @@
       }
 
       context.strokeStyle = `rgba(${color}, ${opacity})`;
-      context.lineWidth = isActive ? 2.5 : isAvailable ? 1.8 : 1;
+      context.lineWidth = isActive ? 2.5 : isTemporarilyBlocked ? 1.7 : isAvailable ? 1.8 : 1;
+      context.setLineDash(isTemporarilyBlocked ? [5, 5] : []);
       context.beginPath();
       context.moveTo(linkStart.x, linkStart.y);
       context.lineTo(linkEnd.x, linkEnd.y);
       context.stroke();
+      context.setLineDash([]);
+
+      if (
+        isTemporarilyBlocked &&
+        player.targetNodeIndex === null &&
+        (fromIndex === player.nodeIndex || toIndex === player.nodeIndex)
+      ) {
+        context.fillStyle = "#f2ae72";
+        context.font = "8px 'DM Mono', monospace";
+        context.textAlign = "center";
+        context.fillText(
+          `WAIT ${Math.ceil(blockedTime)}s`,
+          (linkStart.x + linkEnd.x) / 2,
+          (linkStart.y + linkEnd.y) / 2 - 7,
+        );
+        context.textAlign = "start";
+      }
 
       if (isActive) {
         const from = networkNodes[player.nodeIndex];
@@ -183,22 +236,34 @@
       const pulse = (Math.sin(visualTime * 2.2 + index * 0.9) + 1) / 2;
       const isCurrent = index === player.nodeIndex;
       const isTarget = index === player.targetNodeIndex;
-      const isAvailable = player.targetNodeIndex === null && nodeConnections[player.nodeIndex].includes(index);
+      const connection = player.targetNodeIndex === null
+        ? nodeConnections[player.nodeIndex].find((edge) => edge.nodeIndex === index)
+        : null;
+      const isBlocked = connection && getBlockedTimeRemaining(connection.routeKey) > 0;
+      const isAvailable = Boolean(connection) && !isBlocked;
       const color = isCurrent || isTarget
         ? "#6cf7bd"
+        : isBlocked
+          ? "#f2ae72"
         : isAvailable
           ? "#21d7e7"
           : node.isStart || index % 3 === 0
             ? "#a887ff"
             : "#21d7e7";
-      const nodeSize = isCurrent || isTarget ? 9 : 5 + pulse * 2;
-      const nodeOpacity = isCurrent || isTarget ? 0.68 : isAvailable ? 0.42 : 0.18 + pulse * 0.2;
+      const nodeSize = isCurrent || isTarget || isBlocked ? 9 : isAvailable ? 7 : 5 + pulse * 2;
+      const nodeOpacity = isCurrent || isTarget
+        ? 0.68
+        : isBlocked
+          ? 0.56
+          : isAvailable
+            ? 0.42
+            : 0.18 + pulse * 0.2;
       context.strokeStyle = `rgba(111, 200, 220, ${nodeOpacity})`;
       context.beginPath();
       context.arc(node.x, node.y, nodeSize + pulse * 2, 0, Math.PI * 2);
       context.stroke();
       context.fillStyle = color;
-      context.shadowBlur = (isCurrent || isTarget ? 18 : isAvailable ? 13 : 7) + pulse * 4;
+      context.shadowBlur = (isCurrent || isTarget ? 18 : isBlocked ? 15 : isAvailable ? 13 : 7) + pulse * 4;
       context.shadowColor = color;
       context.beginPath();
       context.arc(node.x, node.y, isCurrent || isTarget ? 3 : 2.1, 0, Math.PI * 2);
@@ -222,8 +287,9 @@
     context.letterSpacing = "1px";
     context.fillStyle = "rgba(117, 153, 177, 0.6)";
     context.fillText("UPLINK / NODE MAP", 43, 91);
+    context.fillText(`ROUTES CYCLE / ${PATH_CYCLE_SECONDS} SEC`, 176, 91);
     context.fillText("ROUTE KEY", 43, HEIGHT - 39);
-    context.fillText("SECTOR 04 : ROUTE ACTIVE", WIDTH - 206, HEIGHT - 39);
+    context.fillText("SECTOR 04 : DYNAMIC LINKS", WIDTH - 221, HEIGHT - 39);
 
     context.strokeStyle = "rgba(67, 120, 146, 0.42)";
     context.beginPath();
@@ -257,6 +323,16 @@
     context.stroke();
     context.fillStyle = "rgba(117, 153, 177, 0.55)";
     context.fillText("INACTIVE", 276, HEIGHT - 39);
+
+    context.strokeStyle = "#f2ae72";
+    context.setLineDash([3, 3]);
+    context.beginPath();
+    context.moveTo(348, HEIGHT - 42);
+    context.lineTo(366, HEIGHT - 42);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = "rgba(242, 174, 114, 0.82)";
+    context.fillText("BLOCKED / WAIT", 372, HEIGHT - 39);
 
     const bars = 12;
     for (let index = 0; index < bars; index += 1) {
@@ -565,9 +641,10 @@
 
   function getNextNode(direction) {
     let bestNodeIndex = null;
+    let bestRouteKey = null;
     let bestAlignment = 0.25;
-    for (const candidateIndex of nodeConnections[player.nodeIndex]) {
-      const candidate = networkNodes[candidateIndex];
+    for (const connection of nodeConnections[player.nodeIndex]) {
+      const candidate = networkNodes[connection.nodeIndex];
       if (
         candidate.x < player.radius ||
         candidate.x > WIDTH - player.radius ||
@@ -581,10 +658,13 @@
       const alignment = (dx * direction.x + dy * direction.y) / Math.hypot(dx, dy);
       if (alignment > bestAlignment) {
         bestAlignment = alignment;
-        bestNodeIndex = candidateIndex;
+        bestNodeIndex = connection.nodeIndex;
+        bestRouteKey = connection.routeKey;
       }
     }
-    return bestNodeIndex;
+    return bestNodeIndex !== null && getBlockedTimeRemaining(bestRouteKey) === 0
+      ? bestNodeIndex
+      : null;
   }
 
   function update(delta) {
