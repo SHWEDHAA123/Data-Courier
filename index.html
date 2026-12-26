@@ -20,14 +20,14 @@
       </header>
 
       <section class="game-frame" aria-label="Game screen">
-        <canvas id="game-canvas" aria-label="Data Courier campaign. Complete Level 1 to unlock Level 2. Use arrow keys or WASD, press M to mute or unmute audio, manage energy, activate switches, collect all required packets, and reach the delivery terminal.">
+        <canvas id="game-canvas" tabindex="-1" aria-label="Data Courier campaign. Complete Level 1 to unlock Level 2. Use arrow keys or WASD, press M to mute or unmute audio, manage energy, activate switches, collect all required packets, and reach the delivery terminal. Use the Restart Level button to restart the active level.">
           Your browser does not support HTML canvas.
         </canvas>
       </section>
 
       <footer class="bottombar">
         <span>SECURE UPLINK <span class="footer-value">ESTABLISHED</span></span>
-        <span class="control-hint"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> MOVE <span class="hint-divider">·</span> <kbd>SPACE</kbd> DEPLOY <span class="hint-divider">·</span> <kbd>M</kbd> AUDIO</span>
+        <span class="control-hint"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> MOVE / WASD <span class="hint-divider">·</span> <kbd>SPACE</kbd> DEPLOY <span class="hint-divider">·</span> <kbd>M</kbd> AUDIO</span>
         <button id="restart-button" class="restart-button" type="button" aria-label="Restart the current level">
           <span class="restart-icon" aria-hidden="true">↻</span>
           <span class="restart-label">RESTART LEVEL</span>

@@ -104,6 +104,11 @@ canvas {
   display: block;
 }
 
+canvas:focus-visible {
+  outline: 1px solid #21d7e7;
+  outline-offset: -2px;
+}
+
 .bottombar {
   min-height: 44px;
   font-size: 9px;
@@ -154,6 +159,11 @@ canvas {
 .restart-icon {
   font-size: 15px;
   line-height: 1;
+  transition: transform 180ms ease;
+}
+
+.restart-button:hover .restart-icon {
+  transform: rotate(-90deg);
 }
 
 kbd {
@@ -219,5 +229,12 @@ kbd {
   .bottombar > span:first-child,
   .bottombar > span:last-child {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .restart-button,
+  .restart-icon {
+    transition: none;
   }
 }

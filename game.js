@@ -40,7 +40,7 @@
   };
   const LEVEL_TWO = {
     countdownSeconds: 90,
-    energyCapacity: 84,
+    energyCapacity: 88,
     energyPerWorldUnit: 0.045,
     switchEnergyCost: 6,
     startNodeIndex: 0,
@@ -1258,6 +1258,7 @@
     }
     keys.clear();
     startGame();
+    canvas.focus();
   }
 
   function calculateDeliveryScore() {
