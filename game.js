@@ -12,6 +12,26 @@
   const HEIGHT = 540;
   const keys = new Set();
   const packets = [];
+  const networkNodes = [
+    { x: 82, y: 126, label: "N-01" },
+    { x: 226, y: 104 },
+    { x: 372, y: 142, label: "N-03" },
+    { x: 526, y: 105 },
+    { x: 690, y: 137, label: "N-05" },
+    { x: 864, y: 112 },
+    { x: 96, y: 404 },
+    { x: 250, y: 438, label: "N-07" },
+    { x: 427, y: 403 },
+    { x: 608, y: 438, label: "N-09" },
+    { x: 790, y: 405 },
+    { x: 875, y: 438 },
+  ];
+  const networkLinks = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
+    [6, 7], [7, 8], [8, 9], [9, 10], [10, 11],
+    [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11],
+    [1, 8], [3, 10],
+  ];
   const particles = Array.from({ length: 85 }, () => ({
     x: Math.random() * WIDTH,
     y: Math.random() * HEIGHT,
@@ -24,6 +44,7 @@
   let state = "ready";
   let score = 0;
   let elapsed = 0;
+  let visualTime = 0;
   let spawnTimer = 0;
   let previousTime = 0;
   let animationId = 0;
@@ -55,7 +76,7 @@
     context.save();
     context.strokeStyle = "rgba(55, 114, 145, 0.12)";
     context.lineWidth = 1;
-    const gridOffset = (elapsed * 16) % 42;
+    const gridOffset = (visualTime * 16) % 42;
     for (let x = 0; x <= WIDTH; x += 42) {
       context.beginPath();
       context.moveTo(x, 0);
@@ -89,6 +110,91 @@
     context.restore();
   }
 
+  function drawNetwork() {
+    context.save();
+    context.lineWidth = 1;
+    for (let index = 0; index < networkLinks.length; index += 1) {
+      const [fromIndex, toIndex] = networkLinks[index];
+      const from = networkNodes[fromIndex];
+      const to = networkNodes[toIndex];
+      const color = index % 3 === 0 ? "168, 135, 255" : "33, 215, 231";
+      context.strokeStyle = `rgba(${color}, 0.19)`;
+      context.beginPath();
+      context.moveTo(from.x, from.y);
+      context.lineTo(to.x, to.y);
+      context.stroke();
+
+      context.strokeStyle = `rgba(${color}, 0.09)`;
+      context.lineWidth = 4;
+      context.beginPath();
+      context.moveTo(from.x, from.y);
+      context.lineTo(to.x, to.y);
+      context.stroke();
+      context.lineWidth = 1;
+
+      const progress = (visualTime * 0.16 + index * 0.137) % 1;
+      const pulseX = from.x + (to.x - from.x) * progress;
+      const pulseY = from.y + (to.y - from.y) * progress;
+      context.fillStyle = `rgba(${color}, 0.78)`;
+      context.shadowBlur = 9;
+      context.shadowColor = `rgb(${color})`;
+      context.beginPath();
+      context.arc(pulseX, pulseY, 1.7, 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
+    }
+
+    for (let index = 0; index < networkNodes.length; index += 1) {
+      const node = networkNodes[index];
+      const pulse = (Math.sin(visualTime * 2.2 + index * 0.9) + 1) / 2;
+      const color = index % 3 === 0 ? "#a887ff" : "#21d7e7";
+      context.strokeStyle = `rgba(111, 200, 220, ${0.18 + pulse * 0.2})`;
+      context.beginPath();
+      context.arc(node.x, node.y, 5 + pulse * 2, 0, Math.PI * 2);
+      context.stroke();
+      context.fillStyle = color;
+      context.shadowBlur = 10 + pulse * 5;
+      context.shadowColor = color;
+      context.beginPath();
+      context.arc(node.x, node.y, 2.1, 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
+
+      if (node.label) {
+        context.fillStyle = "rgba(132, 167, 190, 0.55)";
+        context.font = "8px 'DM Mono', monospace";
+        context.fillText(node.label, node.x + 10, node.y - 7);
+      }
+    }
+    context.restore();
+  }
+
+  function drawInterface() {
+    context.save();
+    context.font = "8px 'DM Mono', monospace";
+    context.letterSpacing = "1px";
+    context.fillStyle = "rgba(117, 153, 177, 0.6)";
+    context.fillText("UPLINK / NODE MAP", 43, 91);
+    context.fillText("SECTOR 04 : ROUTE ACTIVE", WIDTH - 206, HEIGHT - 39);
+
+    context.strokeStyle = "rgba(67, 120, 146, 0.42)";
+    context.beginPath();
+    context.moveTo(43, 98);
+    context.lineTo(153, 98);
+    context.moveTo(WIDTH - 213, HEIGHT - 46);
+    context.lineTo(WIDTH - 43, HEIGHT - 46);
+    context.stroke();
+
+    const bars = 12;
+    for (let index = 0; index < bars; index += 1) {
+      const active = ((index * 7 + Math.floor(visualTime * 3)) % bars) < 7;
+      const height = 3 + (index % 4) * 2;
+      context.fillStyle = active ? "rgba(33, 215, 231, 0.58)" : "rgba(74, 109, 127, 0.24)";
+      context.fillRect(WIDTH - 42 - index * 7, HEIGHT - 38 - height, 3, height);
+    }
+    context.restore();
+  }
+
   function drawFrame() {
     context.strokeStyle = "rgba(44, 104, 132, 0.38)";
     context.lineWidth = 1;
@@ -106,7 +212,7 @@
   }
 
   function drawShip() {
-    const pulse = 0.65 + Math.sin(elapsed * 8) * 0.16;
+    const pulse = 0.65 + Math.sin(visualTime * 8) * 0.16;
     context.save();
     context.translate(player.x, player.y);
     context.shadowBlur = 20;
@@ -225,6 +331,8 @@
 
   function render(delta) {
     drawBackground(delta);
+    drawNetwork();
+    drawInterface();
     drawFrame();
     drawHud();
     for (const packet of packets) drawPacket(packet);
@@ -240,6 +348,7 @@
   function frame(timestamp) {
     const delta = Math.min((timestamp - previousTime) / 1000 || 0, 0.05);
     previousTime = timestamp;
+    visualTime += delta;
     update(delta);
     render(delta);
     animationId = window.requestAnimationFrame(frame);
