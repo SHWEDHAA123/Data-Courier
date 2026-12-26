@@ -39,11 +39,22 @@
   const PATH_CYCLE_SECONDS = 12;
   const PATH_CLOSED_SECONDS = 4;
   const dynamicRouteOffsets = new Map([
-    ["7-8", 0],
     ["2-8", 3],
     ["1-8", 6],
-    ["4-10", 9],
+    ["3-9", 0],
+    ["9-10", 9],
   ]);
+  const networkObstacles = [
+    { routeKey: "7-8", switchId: "A", switchNodeIndex: 6 },
+    { routeKey: "4-10", switchId: "B", switchNodeIndex: 11 },
+  ];
+  const switches = networkObstacles.map((obstacle) => ({
+    id: obstacle.switchId,
+    nodeIndex: obstacle.switchNodeIndex,
+    routeKey: obstacle.routeKey,
+    openDuration: 8,
+    openUntil: 0,
+  }));
 
   function getRouteKey(firstNodeIndex, secondNodeIndex) {
     return firstNodeIndex < secondNodeIndex
@@ -51,13 +62,36 @@
       : `${secondNodeIndex}-${firstNodeIndex}`;
   }
 
-  function getBlockedTimeRemaining(routeKey) {
+  function getRouteStatus(routeKey) {
+    const routeSwitch = switches.find((item) => item.routeKey === routeKey);
+    if (routeSwitch) {
+      if (routeSwitch.openUntil > visualTime) {
+        return {
+          blocked: false,
+          reason: null,
+          remaining: routeSwitch.openUntil - visualTime,
+        };
+      }
+      return {
+        blocked: true,
+        reason: "switch",
+        remaining: 0,
+        switchId: routeSwitch.id,
+        switchNodeIndex: routeSwitch.nodeIndex,
+      };
+    }
+
     const offset = dynamicRouteOffsets.get(routeKey);
-    if (offset === undefined) return 0;
+    if (offset === undefined) return { blocked: false, reason: null, remaining: 0 };
     const cyclePosition = (visualTime + offset) % PATH_CYCLE_SECONDS;
-    return cyclePosition < PATH_CLOSED_SECONDS
-      ? PATH_CLOSED_SECONDS - cyclePosition
-      : 0;
+    if (cyclePosition < PATH_CLOSED_SECONDS) {
+      return {
+        blocked: true,
+        reason: "cycle",
+        remaining: PATH_CLOSED_SECONDS - cyclePosition,
+      };
+    }
+    return { blocked: false, reason: null, remaining: 0 };
   }
 
   const nodeConnections = networkNodes.map(() => []);
@@ -163,10 +197,10 @@
         fromIndex === player.nodeIndex && toIndex === player.targetNodeIndex ||
         toIndex === player.nodeIndex && fromIndex === player.targetNodeIndex
       );
-      const blockedTime = getBlockedTimeRemaining(routeKey);
-      const isTemporarilyBlocked = blockedTime > 0 && !isActive;
+      const routeStatus = getRouteStatus(routeKey);
+      const isTemporarilyBlocked = routeStatus.blocked && !isActive;
       const isAvailable = player.targetNodeIndex === null &&
-        blockedTime === 0 &&
+        !routeStatus.blocked &&
         (fromIndex === player.nodeIndex || toIndex === player.nodeIndex);
       const color = isActive
         ? "108, 247, 189"
@@ -208,11 +242,17 @@
         context.font = "8px 'DM Mono', monospace";
         context.textAlign = "center";
         context.fillText(
-          `WAIT ${Math.ceil(blockedTime)}s`,
+          routeStatus.reason === "switch"
+            ? `SWITCH ${routeStatus.switchId}`
+            : `WAIT ${Math.ceil(routeStatus.remaining)}s`,
           (linkStart.x + linkEnd.x) / 2,
           (linkStart.y + linkEnd.y) / 2 - 7,
         );
         context.textAlign = "start";
+      }
+
+      if (isTemporarilyBlocked && routeStatus.reason === "switch") {
+        drawFirewallBarrier(linkStart, linkEnd);
       }
 
       if (isActive) {
@@ -239,7 +279,8 @@
       const connection = player.targetNodeIndex === null
         ? nodeConnections[player.nodeIndex].find((edge) => edge.nodeIndex === index)
         : null;
-      const isBlocked = connection && getBlockedTimeRemaining(connection.routeKey) > 0;
+      const routeStatus = connection ? getRouteStatus(connection.routeKey) : null;
+      const isBlocked = routeStatus && routeStatus.blocked;
       const isAvailable = Boolean(connection) && !isBlocked;
       const color = isCurrent || isTarget
         ? "#6cf7bd"
@@ -279,6 +320,63 @@
       }
     }
     context.restore();
+  }
+
+  function drawFirewallBarrier(start, end) {
+    const midpointX = (start.x + end.x) / 2;
+    const midpointY = (start.y + end.y) / 2;
+    const angle = Math.atan2(end.y - start.y, end.x - start.x) + Math.PI / 2;
+
+    context.save();
+    context.translate(midpointX, midpointY);
+    context.rotate(angle);
+    context.fillStyle = "#f2ae72";
+    context.shadowBlur = 12;
+    context.shadowColor = "#f2ae72";
+    context.fillRect(-10, -2, 20, 4);
+    context.fillRect(-8, -5, 3, 10);
+    context.fillRect(5, -5, 3, 10);
+    context.restore();
+  }
+
+  function drawSwitches() {
+    for (const routeSwitch of switches) {
+      const node = networkNodes[routeSwitch.nodeIndex];
+      const remaining = Math.max(0, routeSwitch.openUntil - visualTime);
+      const isActive = remaining > 0;
+      const color = isActive ? "#6cf7bd" : "#f2ae72";
+
+      context.save();
+      context.translate(node.x, node.y);
+      context.strokeStyle = color;
+      context.fillStyle = "rgba(8, 18, 29, 0.96)";
+      context.lineWidth = 1.5;
+      context.shadowBlur = 12;
+      context.shadowColor = color;
+      context.beginPath();
+      context.arc(0, 0, 12, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.shadowBlur = 0;
+
+      context.fillStyle = color;
+      context.fillRect(-6, -2, 12, 4);
+      context.beginPath();
+      context.arc(isActive ? 4 : -4, 0, 3, 0, Math.PI * 2);
+      context.fill();
+
+      context.textAlign = "center";
+      context.font = "8px 'DM Mono', monospace";
+      context.fillStyle = color;
+      context.fillText(`SW-${routeSwitch.id}`, 0, 23);
+      context.fillStyle = "#9bb0c2";
+      context.fillText(
+        isActive ? `OPEN ${Math.ceil(remaining)}s` : "TOUCH",
+        0,
+        32,
+      );
+      context.restore();
+    }
   }
 
   function drawInterface() {
@@ -332,7 +430,7 @@
     context.stroke();
     context.setLineDash([]);
     context.fillStyle = "rgba(242, 174, 114, 0.82)";
-    context.fillText("BLOCKED / WAIT", 372, HEIGHT - 39);
+    context.fillText("BLOCKED", 372, HEIGHT - 39);
 
     const bars = 12;
     for (let index = 0; index < bars; index += 1) {
@@ -620,6 +718,7 @@
     collectedPackets = 0;
     deliveryTime = 0;
     for (const packet of packets) packet.collected = false;
+    for (const routeSwitch of switches) routeSwitch.openUntil = 0;
     player.x = START_NODE.x;
     player.y = START_NODE.y;
     player.nodeIndex = networkNodes.findIndex((node) => node.isStart);
@@ -662,9 +761,32 @@
         bestRouteKey = connection.routeKey;
       }
     }
-    return bestNodeIndex !== null && getBlockedTimeRemaining(bestRouteKey) === 0
+    return bestNodeIndex !== null && !getRouteStatus(bestRouteKey).blocked
       ? bestNodeIndex
       : null;
+  }
+
+  function resolveNodeCollision(nodeIndex) {
+    for (const routeSwitch of switches) {
+      if (routeSwitch.nodeIndex === nodeIndex) {
+        routeSwitch.openUntil = visualTime + routeSwitch.openDuration;
+      }
+    }
+
+    for (const packet of packets) {
+      if (!packet.collected && packet.nodeIndex === nodeIndex) {
+        packet.collected = true;
+        collectedPackets += 1;
+      }
+    }
+
+    if (
+      collectedPackets === packets.length &&
+      nodeIndex === DELIVERY_NODE_INDEX
+    ) {
+      state = "delivered";
+      deliveryTime = visualTime;
+    }
   }
 
   function update(delta) {
@@ -683,6 +805,7 @@
     }
 
     let moving = false;
+    let arrivedNodeIndex = null;
     if (player.targetNodeIndex !== null) {
       const target = networkNodes[player.targetNodeIndex];
       const dx = target.x - player.x;
@@ -695,6 +818,7 @@
         player.y = target.y;
         player.nodeIndex = player.targetNodeIndex;
         player.targetNodeIndex = null;
+        arrivedNodeIndex = player.nodeIndex;
       } else {
         player.x += (dx / distance) * travel;
         player.y += (dy / distance) * travel;
@@ -707,26 +831,13 @@
       trailTimer = 0.035;
     }
 
-    if (player.targetNodeIndex === null) {
-      for (const packet of packets) {
-        if (!packet.collected && packet.nodeIndex === player.nodeIndex) {
-          packet.collected = true;
-          collectedPackets += 1;
-        }
-      }
-      if (
-        collectedPackets === packets.length &&
-        player.nodeIndex === DELIVERY_NODE_INDEX
-      ) {
-        state = "delivered";
-        deliveryTime = visualTime;
-      }
-    }
+    if (arrivedNodeIndex !== null) resolveNodeCollision(arrivedNodeIndex);
   }
 
   function render(delta) {
     drawBackground(delta);
     drawNetwork();
+    drawSwitches();
     drawTerminal();
     drawInterface();
     drawFrame();
