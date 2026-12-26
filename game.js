@@ -12,6 +12,7 @@
   const HEIGHT = 540;
   const keys = new Set();
   const packets = [];
+  const START_NODE = { x: 480, y: 390 };
   const networkNodes = [
     { x: 82, y: 126, label: "N-01" },
     { x: 226, y: 104 },
@@ -25,12 +26,13 @@
     { x: 608, y: 438, label: "N-09" },
     { x: 790, y: 405 },
     { x: 875, y: 438 },
+    { ...START_NODE, label: "START", isStart: true },
   ];
   const networkLinks = [
     [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
     [6, 7], [7, 8], [8, 9], [9, 10], [10, 11],
     [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11],
-    [1, 8], [3, 10],
+    [1, 8], [3, 10], [8, 12], [12, 9],
   ];
   const particles = Array.from({ length: 85 }, () => ({
     x: Math.random() * WIDTH,
@@ -39,13 +41,15 @@
     speed: Math.random() * 22 + 10,
     alpha: Math.random() * 0.55 + 0.15,
   }));
-  const player = { x: WIDTH / 2, y: HEIGHT * 0.72, radius: 13, speed: 270 };
+  const player = { ...START_NODE, radius: 17, speed: 270 };
+  const playerTrail = [];
 
   let state = "ready";
   let score = 0;
   let elapsed = 0;
   let visualTime = 0;
   let spawnTimer = 0;
+  let trailTimer = 0;
   let previousTime = 0;
   let animationId = 0;
   let pixelRatio = 1;
@@ -147,16 +151,17 @@
     for (let index = 0; index < networkNodes.length; index += 1) {
       const node = networkNodes[index];
       const pulse = (Math.sin(visualTime * 2.2 + index * 0.9) + 1) / 2;
-      const color = index % 3 === 0 ? "#a887ff" : "#21d7e7";
-      context.strokeStyle = `rgba(111, 200, 220, ${0.18 + pulse * 0.2})`;
+      const color = node.isStart ? "#6cf7bd" : index % 3 === 0 ? "#a887ff" : "#21d7e7";
+      const nodeSize = node.isStart ? 9 : 5 + pulse * 2;
+      context.strokeStyle = `rgba(111, 200, 220, ${node.isStart ? 0.5 : 0.18 + pulse * 0.2})`;
       context.beginPath();
-      context.arc(node.x, node.y, 5 + pulse * 2, 0, Math.PI * 2);
+      context.arc(node.x, node.y, nodeSize + pulse * 2, 0, Math.PI * 2);
       context.stroke();
       context.fillStyle = color;
-      context.shadowBlur = 10 + pulse * 5;
+      context.shadowBlur = (node.isStart ? 16 : 10) + pulse * 5;
       context.shadowColor = color;
       context.beginPath();
-      context.arc(node.x, node.y, 2.1, 0, Math.PI * 2);
+      context.arc(node.x, node.y, node.isStart ? 3 : 2.1, 0, Math.PI * 2);
       context.fill();
       context.shadowBlur = 0;
 
@@ -211,31 +216,87 @@
     }
   }
 
-  function drawShip() {
-    const pulse = 0.65 + Math.sin(visualTime * 8) * 0.16;
+  function drawPlayerTrail() {
     context.save();
-    context.translate(player.x, player.y);
-    context.shadowBlur = 20;
+    for (const echo of playerTrail) {
+      const alpha = echo.life / 0.28;
+      context.fillStyle = `rgba(33, 215, 231, ${alpha * 0.42})`;
+      context.shadowBlur = 10 * alpha;
+      context.shadowColor = "#21d7e7";
+      context.beginPath();
+      context.arc(echo.x, echo.y, 2 + alpha * 2, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
+  function drawPlayerPacket() {
+    const pulse = 0.72 + Math.sin(visualTime * 5) * 0.16;
+    const bob = Math.sin(visualTime * 2.7) * 1.5;
+    context.save();
+    context.translate(player.x, player.y + bob);
+    context.rotate(Math.sin(visualTime * 1.5) * 0.035);
+    context.shadowBlur = 23;
     context.shadowColor = "#21d7e7";
-    context.fillStyle = `rgba(33, 215, 231, ${pulse})`;
+    context.fillStyle = `rgba(8, 30, 43, ${pulse})`;
     context.beginPath();
-    context.moveTo(0, -17);
-    context.lineTo(13, 12);
-    context.lineTo(0, 7);
-    context.lineTo(-13, 12);
+    context.moveTo(-10, -17);
+    context.lineTo(10, -17);
+    context.lineTo(17, -10);
+    context.lineTo(17, 10);
+    context.lineTo(10, 17);
+    context.lineTo(-10, 17);
+    context.lineTo(-17, 10);
+    context.lineTo(-17, -10);
     context.closePath();
     context.fill();
+
     context.shadowBlur = 0;
-    context.fillStyle = "#e7ffff";
+    context.strokeStyle = `rgba(108, 247, 189, ${pulse})`;
+    context.lineWidth = 1.5;
+    context.stroke();
+
+    const coreGradient = context.createLinearGradient(-9, -9, 9, 9);
+    coreGradient.addColorStop(0, "rgba(33, 215, 231, 0.84)");
+    coreGradient.addColorStop(1, "rgba(108, 247, 189, 0.38)");
+    context.fillStyle = coreGradient;
     context.beginPath();
-    context.moveTo(0, -8);
-    context.lineTo(4, 4);
-    context.lineTo(-4, 4);
+    context.moveTo(0, -10);
+    context.lineTo(10, 0);
+    context.lineTo(0, 10);
+    context.lineTo(-10, 0);
     context.closePath();
     context.fill();
-    context.fillStyle = "rgba(255, 113, 143, 0.8)";
-    context.fillRect(-3, 13, 2, 6 + Math.random() * 5);
-    context.fillRect(1, 13, 2, 6 + Math.random() * 5);
+
+    context.strokeStyle = "rgba(230, 255, 255, 0.95)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(-4, -1);
+    context.lineTo(-1, -4);
+    context.lineTo(4, -4);
+    context.moveTo(-4, 2);
+    context.lineTo(-1, 5);
+    context.lineTo(4, 5);
+    context.stroke();
+
+    context.fillStyle = "#e8ffff";
+    context.shadowBlur = 10;
+    context.shadowColor = "#6cf7bd";
+    context.beginPath();
+    context.arc(0, 0, 1.8 + (pulse - 0.72) * 3, 0, Math.PI * 2);
+    context.fill();
+
+    context.shadowBlur = 0;
+    context.strokeStyle = "rgba(108, 247, 189, 0.68)";
+    context.lineWidth = 1;
+    for (const side of [-1, 1]) {
+      context.beginPath();
+      context.moveTo(side * 13, -5);
+      context.lineTo(side * 20, -5);
+      context.moveTo(side * 13, 5);
+      context.lineTo(side * 20, 5);
+      context.stroke();
+    }
     context.restore();
   }
 
@@ -294,14 +355,22 @@
     elapsed = 0;
     spawnTimer = 0;
     packets.length = 0;
-    player.x = WIDTH / 2;
-    player.y = HEIGHT * 0.72;
+    player.x = START_NODE.x;
+    player.y = START_NODE.y;
+    playerTrail.length = 0;
+    trailTimer = 0;
     state = "playing";
   }
 
   function update(delta) {
     if (state !== "playing") return;
     elapsed += delta;
+    trailTimer -= delta;
+
+    for (let index = playerTrail.length - 1; index >= 0; index -= 1) {
+      playerTrail[index].life -= delta;
+      if (playerTrail[index].life <= 0) playerTrail.splice(index, 1);
+    }
 
     const horizontal = Number(keys.has("ArrowRight") || keys.has("d")) -
       Number(keys.has("ArrowLeft") || keys.has("a"));
@@ -310,6 +379,12 @@
     const length = Math.hypot(horizontal, vertical) || 1;
     player.x = Math.max(50, Math.min(WIDTH - 50, player.x + (horizontal / length) * player.speed * delta));
     player.y = Math.max(105, Math.min(HEIGHT - 55, player.y + (vertical / length) * player.speed * delta));
+
+    if ((horizontal !== 0 || vertical !== 0) && trailTimer <= 0) {
+      playerTrail.push({ x: player.x, y: player.y, life: 0.28 });
+      if (playerTrail.length > 20) playerTrail.shift();
+      trailTimer = 0.035;
+    }
 
     spawnTimer -= delta;
     if (spawnTimer <= 0) {
@@ -336,7 +411,8 @@
     drawFrame();
     drawHud();
     for (const packet of packets) drawPacket(packet);
-    drawShip();
+    drawPlayerTrail();
+    drawPlayerPacket();
 
     if (state === "ready") {
       drawOverlay("DATA COURIER", "The network is waiting for its runner.", "PRESS SPACE OR ENTER TO DEPLOY");
