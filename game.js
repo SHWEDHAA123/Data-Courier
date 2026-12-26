@@ -10,6 +10,9 @@
 
   const WIDTH = 960;
   const HEIGHT = 540;
+  const DELIVERY_SCORE = 1000;
+  const TIME_SCORE_PER_SECOND = 10;
+  const MAX_ENERGY_SCORE = 500;
   const keys = new Set();
   const LEVEL_ONE = {
     countdownSeconds: 60,
@@ -157,6 +160,8 @@
 
   let state = "ready";
   let collectedPackets = 0;
+  let score = 0;
+  let lastLevelScore = 0;
   let energy = energyCapacity;
   let remainingTime = LEVEL_ONE.countdownSeconds;
   let deliveryTime = 0;
@@ -726,6 +731,12 @@
         : "#6cf7bd";
     context.font = "bold 20px 'DM Mono', monospace";
     context.fillText(formatCountdown(remainingTime), 280, 78);
+    context.font = "8px 'DM Mono', monospace";
+    context.fillStyle = "#688197";
+    context.fillText("SCORE", 480, 52);
+    context.fillStyle = "#e5f7ff";
+    context.font = "bold 20px 'DM Mono', monospace";
+    context.fillText(score.toLocaleString("en-US"), 480, 78);
     context.fillStyle = "#688197";
     context.fillText("DATA PACKETS", WIDTH - 155, 52);
     context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
@@ -805,22 +816,28 @@
         ? "AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC."
         : "CYCLE GATES CLOSE FOR 3 OF EVERY 10 SECONDS.",
       WIDTH / 2,
-      356,
+      350,
     );
     context.fillStyle = "#ffcf9f";
     context.fillText(
       `${energyCapacity} ENERGY. MOVEMENT DRAINS IT; EACH SWITCH COSTS ${switchEnergyCost}.`,
       WIDTH / 2,
-      374,
+      366,
     );
     context.fillStyle = "#ffcf9f";
     context.fillText(
       `TIME LIMIT: ${currentLevel.countdownSeconds} SECONDS. DELIVER BEFORE IT EXPIRES.`,
       WIDTH / 2,
-      392,
+      382,
+    );
+    context.fillStyle = "#b8cbd9";
+    context.fillText(
+      "SCORE: +1,000 DELIVERY, +10/SEC LEFT, UP TO +500 FOR ENERGY.",
+      WIDTH / 2,
+      398,
     );
     context.fillStyle = "#7892a7";
-    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 408);
+    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 414);
     context.fillStyle = "#21d7e7";
     context.font = "500 12px 'DM Mono', monospace";
     context.fillText(
@@ -828,7 +845,7 @@
         ? "PRESS SPACE OR ENTER TO BEGIN"
         : "PLAN THE ROUTE. PRESS SPACE OR ENTER TO DEPLOY",
       WIDTH / 2,
-      429,
+      431,
     );
     context.restore();
   }
@@ -894,13 +911,17 @@
     context.fillText("DELIVERY CONFIRMED", 0, 92);
     context.fillStyle = "#83a1b7";
     context.font = "13px 'DM Mono', monospace";
-    context.fillText(`PACKET MANIFEST SECURED  /  LEVEL 0${currentLevelNumber} COMPLETE`, 0, 119);
+    context.fillText(
+      `LEVEL SCORE +${lastLevelScore.toLocaleString("en-US")}  /  TOTAL ${score.toLocaleString("en-US")}`,
+      0,
+      119,
+    );
     context.fillStyle = "#6cf7bd";
     context.font = "12px 'DM Mono', monospace";
     context.fillText(
       currentLevelNumber === 1
         ? "PRESS SPACE OR ENTER TO LOAD LEVEL 02"
-        : "PRESS SPACE OR ENTER TO REPLAY LEVEL 01",
+        : "PRESS SPACE OR ENTER FOR A NEW RUN",
       0,
       158,
     );
@@ -958,7 +979,14 @@
 
   function startGame() {
     resetLevelState();
+    lastLevelScore = 0;
     state = "playing";
+  }
+
+  function calculateDeliveryScore() {
+    const timeBonus = Math.floor(remainingTime) * TIME_SCORE_PER_SECOND;
+    const energyBonus = Math.round((energy / energyCapacity) * MAX_ENERGY_SCORE);
+    return DELIVERY_SCORE + timeBonus + energyBonus;
   }
 
   function getHeldDirection() {
@@ -1019,6 +1047,8 @@
       collectedPackets === packets.length &&
       nodeIndex === deliveryNodeIndex
     ) {
+      lastLevelScore = calculateDeliveryScore();
+      score += lastLevelScore;
       state = "delivered";
       deliveryTime = visualTime;
     }
@@ -1141,7 +1171,13 @@
 
     if ((key === " " || key === "Enter") && state !== "playing") {
       if (state === "delivered") {
-        configureLevel(currentLevelNumber === 1 ? 2 : 1);
+        if (currentLevelNumber === 1) {
+          configureLevel(2);
+        } else {
+          score = 0;
+          lastLevelScore = 0;
+          configureLevel(1);
+        }
       } else {
         startGame();
       }
