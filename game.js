@@ -34,6 +34,11 @@
     [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11],
     [1, 8], [3, 10], [8, 12], [12, 9],
   ];
+  const nodeConnections = networkNodes.map(() => []);
+  for (const [fromIndex, toIndex] of networkLinks) {
+    nodeConnections[fromIndex].push(toIndex);
+    nodeConnections[toIndex].push(fromIndex);
+  }
   const particles = Array.from({ length: 85 }, () => ({
     x: Math.random() * WIDTH,
     y: Math.random() * HEIGHT,
@@ -41,8 +46,15 @@
     speed: Math.random() * 22 + 10,
     alpha: Math.random() * 0.55 + 0.15,
   }));
-  const player = { ...START_NODE, radius: 17, speed: 270 };
+  const player = {
+    ...START_NODE,
+    radius: 17,
+    speed: 300,
+    nodeIndex: networkNodes.findIndex((node) => node.isStart),
+    targetNodeIndex: null,
+  };
   const playerTrail = [];
+  let queuedDirection = null;
 
   let state = "ready";
   let score = 0;
@@ -357,9 +369,45 @@
     packets.length = 0;
     player.x = START_NODE.x;
     player.y = START_NODE.y;
+    player.nodeIndex = networkNodes.findIndex((node) => node.isStart);
+    player.targetNodeIndex = null;
     playerTrail.length = 0;
     trailTimer = 0;
+    queuedDirection = null;
     state = "playing";
+  }
+
+  function getHeldDirection() {
+    const horizontal = Number(keys.has("ArrowRight") || keys.has("d")) -
+      Number(keys.has("ArrowLeft") || keys.has("a"));
+    const vertical = Number(keys.has("ArrowDown") || keys.has("s")) -
+      Number(keys.has("ArrowUp") || keys.has("w"));
+    const length = Math.hypot(horizontal, vertical);
+    return length === 0 ? null : { x: horizontal / length, y: vertical / length };
+  }
+
+  function getNextNode(direction) {
+    let bestNodeIndex = null;
+    let bestAlignment = 0.25;
+    for (const candidateIndex of nodeConnections[player.nodeIndex]) {
+      const candidate = networkNodes[candidateIndex];
+      if (
+        candidate.x < player.radius ||
+        candidate.x > WIDTH - player.radius ||
+        candidate.y < player.radius ||
+        candidate.y > HEIGHT - player.radius
+      ) {
+        continue;
+      }
+      const dx = candidate.x - player.x;
+      const dy = candidate.y - player.y;
+      const alignment = (dx * direction.x + dy * direction.y) / Math.hypot(dx, dy);
+      if (alignment > bestAlignment) {
+        bestAlignment = alignment;
+        bestNodeIndex = candidateIndex;
+      }
+    }
+    return bestNodeIndex;
   }
 
   function update(delta) {
@@ -372,15 +420,32 @@
       if (playerTrail[index].life <= 0) playerTrail.splice(index, 1);
     }
 
-    const horizontal = Number(keys.has("ArrowRight") || keys.has("d")) -
-      Number(keys.has("ArrowLeft") || keys.has("a"));
-    const vertical = Number(keys.has("ArrowDown") || keys.has("s")) -
-      Number(keys.has("ArrowUp") || keys.has("w"));
-    const length = Math.hypot(horizontal, vertical) || 1;
-    player.x = Math.max(50, Math.min(WIDTH - 50, player.x + (horizontal / length) * player.speed * delta));
-    player.y = Math.max(105, Math.min(HEIGHT - 55, player.y + (vertical / length) * player.speed * delta));
+    if (player.targetNodeIndex === null) {
+      const direction = queuedDirection || getHeldDirection();
+      queuedDirection = null;
+      if (direction) player.targetNodeIndex = getNextNode(direction);
+    }
 
-    if ((horizontal !== 0 || vertical !== 0) && trailTimer <= 0) {
+    let moving = false;
+    if (player.targetNodeIndex !== null) {
+      const target = networkNodes[player.targetNodeIndex];
+      const dx = target.x - player.x;
+      const dy = target.y - player.y;
+      const distance = Math.hypot(dx, dy);
+      const travel = player.speed * delta;
+      moving = distance > 0;
+      if (distance <= travel) {
+        player.x = target.x;
+        player.y = target.y;
+        player.nodeIndex = player.targetNodeIndex;
+        player.targetNodeIndex = null;
+      } else {
+        player.x += (dx / distance) * travel;
+        player.y += (dy / distance) * travel;
+      }
+    }
+
+    if (moving && trailTimer <= 0) {
       playerTrail.push({ x: player.x, y: player.y, life: 0.28 });
       if (playerTrail.length > 20) playerTrail.shift();
       trailTimer = 0.035;
@@ -435,6 +500,18 @@
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) {
       event.preventDefault();
     }
+
+    const directionByKey = {
+      ArrowUp: { x: 0, y: -1 },
+      ArrowDown: { x: 0, y: 1 },
+      ArrowLeft: { x: -1, y: 0 },
+      ArrowRight: { x: 1, y: 0 },
+      w: { x: 0, y: -1 },
+      s: { x: 0, y: 1 },
+      a: { x: -1, y: 0 },
+      d: { x: 1, y: 0 },
+    };
+    if (directionByKey[key]) queuedDirection = directionByKey[key];
 
     if ((key === " " || key === "Enter") && state !== "playing") {
       startGame();
