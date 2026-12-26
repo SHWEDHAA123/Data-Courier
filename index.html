@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070b14">
+    <meta name="description" content="G0452: Data Courier — a neon network-runner prototype.">
+    <title>G0452: Data Courier</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell" aria-label="G0452 Data Courier game">
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Data Courier home">
+          <span class="wordmark-mark" aria-hidden="true">G</span>
+          <span>G0452 <span class="wordmark-divider">/</span> DATA COURIER</span>
+        </a>
+        <span class="system-status"><span class="status-light"></span> SYSTEM ONLINE</span>
+      </header>
+
+      <section class="game-frame" aria-label="Game screen">
+        <canvas id="game-canvas" aria-label="Data Courier game. Use arrow keys or WASD to move.">
+          Your browser does not support HTML canvas.
+        </canvas>
+      </section>
+
+      <footer class="bottombar">
+        <span>SECURE UPLINK <span class="footer-value">ESTABLISHED</span></span>
+        <span class="control-hint"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> MOVE <span class="hint-divider">·</span> <kbd>SPACE</kbd> DEPLOY</span>
+        <span>BUILD <span class="footer-value">0.1.0</span></span>
+      </footer>
+    </main>
+  </body>
+</html>
