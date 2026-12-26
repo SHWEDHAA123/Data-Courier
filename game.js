@@ -10,6 +10,9 @@
 
   const WIDTH = 960;
   const HEIGHT = 540;
+  const ENERGY_CAPACITY = 100;
+  const ENERGY_PER_WORLD_UNIT = 0.065;
+  const SWITCH_ENERGY_COST = 8;
   const keys = new Set();
   const LEVEL_ONE = {
     startNodeIndex: 0,
@@ -111,6 +114,7 @@
 
   let state = "ready";
   let collectedPackets = 0;
+  let energy = ENERGY_CAPACITY;
   let deliveryTime = 0;
   let visualTime = 0;
   let pathTime = 0;
@@ -618,17 +622,29 @@
     context.save();
     context.font = "11px 'DM Mono', monospace";
     context.letterSpacing = "1px";
+    const energyRatio = energy / ENERGY_CAPACITY;
+    const energyColor = energyRatio > 0.5
+      ? "#6cf7bd"
+      : energyRatio > 0.2
+        ? "#f2ae72"
+        : "#ff718f";
     context.fillStyle = "#688197";
     context.fillText("LEVEL 01 / COURIER LINK", 42, 52);
-    context.fillStyle = "#6cf7bd";
+    context.fillStyle = state === "depleted" || (state === "playing" && energyRatio <= 0.2)
+      ? "#ff718f"
+      : "#6cf7bd";
     context.fillText(
-      state === "playing"
-        ? collectedPackets === packets.length
-          ? "DELIVER PACKET"
-          : switches.some((routeSwitch) => routeSwitch.openUntil > pathTime)
-            ? "GATE OPEN"
-          : "COLLECT PACKET"
-        : state === "over"
+      state === "depleted"
+        ? "ENERGY DEPLETED"
+        : state === "playing"
+          ? energyRatio <= 0.2
+            ? "LOW ENERGY"
+            : collectedPackets === packets.length
+              ? "DELIVER PACKET"
+              : switches.some((routeSwitch) => routeSwitch.openUntil > pathTime)
+                ? "GATE OPEN"
+                : "COLLECT PACKET"
+          : state === "over"
           ? "SIGNAL LOST"
           : state === "delivered"
             ? "DELIVERY SENT"
@@ -641,6 +657,16 @@
     context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
     context.font = "bold 20px 'DM Mono', monospace";
     context.fillText(`${collectedPackets} / ${packets.length}`, WIDTH - 155, 78);
+
+    context.font = "8px 'DM Mono', monospace";
+    context.fillStyle = "#688197";
+    context.fillText("ENERGY", WIDTH - 155, 101);
+    context.strokeStyle = "rgba(91, 126, 149, 0.72)";
+    context.strokeRect(WIDTH - 155, 107, 92, 7);
+    context.fillStyle = energyColor;
+    context.fillRect(WIDTH - 154, 108, 90 * energyRatio, 5);
+    context.textAlign = "right";
+    context.fillText(`${Math.ceil(energy)}%`, WIDTH - 42, 114);
     context.restore();
   }
 
@@ -678,11 +704,13 @@
     context.fillStyle = "#f2ae72";
     context.font = "10px 'DM Mono', monospace";
     context.fillText("AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC.", WIDTH / 2, 365);
+    context.fillStyle = "#ffcf9f";
+    context.fillText("ENERGY DRAINS WHILE MOVING. SWITCH A COSTS 8.", WIDTH / 2, 383);
     context.fillStyle = "#7892a7";
-    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 387);
+    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 400);
     context.fillStyle = "#21d7e7";
     context.font = "500 12px 'DM Mono', monospace";
-    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 418);
+    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 423);
     context.restore();
   }
 
@@ -756,6 +784,7 @@
 
   function startGame() {
     collectedPackets = 0;
+    energy = ENERGY_CAPACITY;
     deliveryTime = 0;
     pathTime = 0;
     for (const packet of packets) packet.collected = false;
@@ -810,6 +839,12 @@
   function resolveNodeCollision(nodeIndex) {
     for (const routeSwitch of switches) {
       if (routeSwitch.nodeIndex === nodeIndex) {
+        if (energy < SWITCH_ENERGY_COST) {
+          energy = 0;
+          state = "depleted";
+          return;
+        }
+        energy -= SWITCH_ENERGY_COST;
         routeSwitch.openUntil = pathTime + routeSwitch.openDuration;
       }
     }
@@ -853,8 +888,13 @@
       const dx = target.x - player.x;
       const dy = target.y - player.y;
       const distance = Math.hypot(dx, dy);
-      const travel = player.speed * delta;
-      moving = distance > 0;
+      const travel = Math.min(
+        player.speed * delta,
+        distance,
+        energy / ENERGY_PER_WORLD_UNIT,
+      );
+      energy = Math.max(0, energy - travel * ENERGY_PER_WORLD_UNIT);
+      moving = travel > 0;
       if (distance <= travel) {
         player.x = target.x;
         player.y = target.y;
@@ -865,6 +905,7 @@
         player.x += (dx / distance) * travel;
         player.y += (dy / distance) * travel;
       }
+      if (energy <= 0 && player.targetNodeIndex !== null) state = "depleted";
     }
 
     if (moving && trailTimer <= 0) {
@@ -874,6 +915,7 @@
     }
 
     if (arrivedNodeIndex !== null) resolveNodeCollision(arrivedNodeIndex);
+    if (state === "playing" && energy <= 0) state = "depleted";
   }
 
   function render(delta) {
@@ -896,6 +938,8 @@
       drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
     } else if (state === "delivered") {
       drawDeliveryConfirmation();
+    } else if (state === "depleted") {
+      drawOverlay("ENERGY DEPLETED", "Courier movement and switch systems are offline.", "PRESS SPACE OR ENTER TO RESTART");
     }
   }
 
