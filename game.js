@@ -128,57 +128,86 @@
 
   function drawNetwork() {
     context.save();
-    context.lineWidth = 1;
     for (let index = 0; index < networkLinks.length; index += 1) {
       const [fromIndex, toIndex] = networkLinks[index];
-      const from = networkNodes[fromIndex];
-      const to = networkNodes[toIndex];
-      const color = index % 3 === 0 ? "168, 135, 255" : "33, 215, 231";
-      context.strokeStyle = `rgba(${color}, 0.19)`;
+      const linkStart = networkNodes[fromIndex];
+      const linkEnd = networkNodes[toIndex];
+      const isActive = player.targetNodeIndex !== null && (
+        fromIndex === player.nodeIndex && toIndex === player.targetNodeIndex ||
+        toIndex === player.nodeIndex && fromIndex === player.targetNodeIndex
+      );
+      const isAvailable = player.targetNodeIndex === null &&
+        (fromIndex === player.nodeIndex || toIndex === player.nodeIndex);
+      const color = isActive
+        ? "108, 247, 189"
+        : isAvailable
+          ? "33, 215, 231"
+          : "63, 91, 112";
+      const opacity = isActive ? 0.94 : isAvailable ? 0.72 : 0.2;
+
+      if (isActive || isAvailable) {
+        context.strokeStyle = `rgba(${color}, ${isActive ? 0.2 : 0.1})`;
+        context.lineWidth = isActive ? 9 : 6;
+        context.beginPath();
+        context.moveTo(linkStart.x, linkStart.y);
+        context.lineTo(linkEnd.x, linkEnd.y);
+        context.stroke();
+      }
+
+      context.strokeStyle = `rgba(${color}, ${opacity})`;
+      context.lineWidth = isActive ? 2.5 : isAvailable ? 1.8 : 1;
       context.beginPath();
-      context.moveTo(from.x, from.y);
-      context.lineTo(to.x, to.y);
+      context.moveTo(linkStart.x, linkStart.y);
+      context.lineTo(linkEnd.x, linkEnd.y);
       context.stroke();
 
-      context.strokeStyle = `rgba(${color}, 0.09)`;
-      context.lineWidth = 4;
-      context.beginPath();
-      context.moveTo(from.x, from.y);
-      context.lineTo(to.x, to.y);
-      context.stroke();
-      context.lineWidth = 1;
-
-      const progress = (visualTime * 0.16 + index * 0.137) % 1;
-      const pulseX = from.x + (to.x - from.x) * progress;
-      const pulseY = from.y + (to.y - from.y) * progress;
-      context.fillStyle = `rgba(${color}, 0.78)`;
-      context.shadowBlur = 9;
-      context.shadowColor = `rgb(${color})`;
-      context.beginPath();
-      context.arc(pulseX, pulseY, 1.7, 0, Math.PI * 2);
-      context.fill();
-      context.shadowBlur = 0;
+      if (isActive) {
+        const from = networkNodes[player.nodeIndex];
+        const to = networkNodes[player.targetNodeIndex];
+        const progress = (visualTime * 0.8) % 1;
+        const pulseX = from.x + (to.x - from.x) * progress;
+        const pulseY = from.y + (to.y - from.y) * progress;
+        context.fillStyle = "#eafff6";
+        context.shadowBlur = 13;
+        context.shadowColor = "#6cf7bd";
+        context.beginPath();
+        context.arc(pulseX, pulseY, 2.5, 0, Math.PI * 2);
+        context.fill();
+        context.shadowBlur = 0;
+      }
     }
 
     for (let index = 0; index < networkNodes.length; index += 1) {
       const node = networkNodes[index];
       const pulse = (Math.sin(visualTime * 2.2 + index * 0.9) + 1) / 2;
-      const color = node.isStart ? "#6cf7bd" : index % 3 === 0 ? "#a887ff" : "#21d7e7";
-      const nodeSize = node.isStart ? 9 : 5 + pulse * 2;
-      context.strokeStyle = `rgba(111, 200, 220, ${node.isStart ? 0.5 : 0.18 + pulse * 0.2})`;
+      const isCurrent = index === player.nodeIndex;
+      const isTarget = index === player.targetNodeIndex;
+      const isAvailable = player.targetNodeIndex === null && nodeConnections[player.nodeIndex].includes(index);
+      const color = isCurrent || isTarget
+        ? "#6cf7bd"
+        : isAvailable
+          ? "#21d7e7"
+          : node.isStart || index % 3 === 0
+            ? "#a887ff"
+            : "#21d7e7";
+      const nodeSize = isCurrent || isTarget ? 9 : 5 + pulse * 2;
+      const nodeOpacity = isCurrent || isTarget ? 0.68 : isAvailable ? 0.42 : 0.18 + pulse * 0.2;
+      context.strokeStyle = `rgba(111, 200, 220, ${nodeOpacity})`;
       context.beginPath();
       context.arc(node.x, node.y, nodeSize + pulse * 2, 0, Math.PI * 2);
       context.stroke();
       context.fillStyle = color;
-      context.shadowBlur = (node.isStart ? 16 : 10) + pulse * 5;
+      context.shadowBlur = (isCurrent || isTarget ? 18 : isAvailable ? 13 : 7) + pulse * 4;
       context.shadowColor = color;
       context.beginPath();
-      context.arc(node.x, node.y, node.isStart ? 3 : 2.1, 0, Math.PI * 2);
+      context.arc(node.x, node.y, isCurrent || isTarget ? 3 : 2.1, 0, Math.PI * 2);
       context.fill();
       context.shadowBlur = 0;
 
       if (node.label) {
-        context.fillStyle = "rgba(132, 167, 190, 0.55)";
+        context.fillStyle = isCurrent || isTarget
+          ? "rgba(190, 255, 227, 0.9)"
+          : "rgba(132, 167, 190, 0.55)";
         context.font = "8px 'DM Mono', monospace";
         context.fillText(node.label, node.x + 10, node.y - 7);
       }
@@ -192,6 +221,7 @@
     context.letterSpacing = "1px";
     context.fillStyle = "rgba(117, 153, 177, 0.6)";
     context.fillText("UPLINK / NODE MAP", 43, 91);
+    context.fillText("ROUTE KEY", 43, HEIGHT - 39);
     context.fillText("SECTOR 04 : ROUTE ACTIVE", WIDTH - 206, HEIGHT - 39);
 
     context.strokeStyle = "rgba(67, 120, 146, 0.42)";
@@ -201,6 +231,31 @@
     context.moveTo(WIDTH - 213, HEIGHT - 46);
     context.lineTo(WIDTH - 43, HEIGHT - 46);
     context.stroke();
+
+    context.lineWidth = 2;
+    context.strokeStyle = "#6cf7bd";
+    context.beginPath();
+    context.moveTo(105, HEIGHT - 42);
+    context.lineTo(123, HEIGHT - 42);
+    context.stroke();
+    context.fillStyle = "rgba(190, 255, 227, 0.78)";
+    context.fillText("ACTIVE", 129, HEIGHT - 39);
+
+    context.strokeStyle = "#21d7e7";
+    context.beginPath();
+    context.moveTo(184, HEIGHT - 42);
+    context.lineTo(202, HEIGHT - 42);
+    context.stroke();
+    context.fillStyle = "rgba(151, 221, 231, 0.72)";
+    context.fillText("OPEN", 208, HEIGHT - 39);
+
+    context.strokeStyle = "rgba(92, 123, 145, 0.48)";
+    context.beginPath();
+    context.moveTo(252, HEIGHT - 42);
+    context.lineTo(270, HEIGHT - 42);
+    context.stroke();
+    context.fillStyle = "rgba(117, 153, 177, 0.55)";
+    context.fillText("INACTIVE", 276, HEIGHT - 39);
 
     const bars = 12;
     for (let index = 0; index < bars; index += 1) {
