@@ -11,7 +11,6 @@
   const WIDTH = 960;
   const HEIGHT = 540;
   const keys = new Set();
-  const packets = [];
   const START_NODE = { x: 480, y: 390 };
   const networkNodes = [
     { x: 82, y: 126, label: "N-01" },
@@ -28,6 +27,8 @@
     { x: 875, y: 438 },
     { ...START_NODE, label: "START", isStart: true },
   ];
+  const PACKET_NODE_INDICES = [2, 7, 10];
+  const packets = PACKET_NODE_INDICES.map((nodeIndex) => ({ nodeIndex, collected: false }));
   const networkLinks = [
     [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
     [6, 7], [7, 8], [8, 9], [9, 10], [10, 11],
@@ -57,10 +58,8 @@
   let queuedDirection = null;
 
   let state = "ready";
-  let score = 0;
-  let elapsed = 0;
+  let collectedPackets = 0;
   let visualTime = 0;
-  let spawnTimer = 0;
   let trailTimer = 0;
   let previousTime = 0;
   let animationId = 0;
@@ -368,16 +367,31 @@
   }
 
   function drawPacket(packet) {
+    const node = networkNodes[packet.nodeIndex];
+    const bob = Math.sin(visualTime * 2.8 + packet.nodeIndex) * 2;
+    const pulse = (Math.sin(visualTime * 3.2 + packet.nodeIndex) + 1) / 2;
     context.save();
-    context.translate(packet.x, packet.y);
+    context.translate(node.x, node.y + bob);
+    context.strokeStyle = `rgba(194, 170, 255, ${0.34 + pulse * 0.26})`;
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(0, 0, 13 + pulse * 2, 0, Math.PI * 2);
+    context.stroke();
+
     context.rotate(Math.PI / 4);
-    context.shadowBlur = 16;
+    context.shadowBlur = 19;
     context.shadowColor = "#a887ff";
+    context.fillStyle = "rgba(35, 25, 67, 0.88)";
+    context.fillRect(-8, -8, 16, 16);
     context.strokeStyle = "#c2aaff";
-    context.lineWidth = 2;
+    context.lineWidth = 1.8;
     context.strokeRect(-8, -8, 16, 16);
     context.fillStyle = "rgba(168, 135, 255, 0.28)";
     context.fillRect(-4, -4, 8, 8);
+    context.shadowBlur = 0;
+    context.fillStyle = "#f3edff";
+    context.fillRect(-1, -3, 2, 6);
+    context.fillRect(-3, -1, 6, 2);
     context.restore();
   }
 
@@ -388,12 +402,22 @@
     context.fillStyle = "#688197";
     context.fillText("COURIER LINK", 42, 52);
     context.fillStyle = "#6cf7bd";
-    context.fillText(state === "playing" ? "ACTIVE" : state === "over" ? "SIGNAL LOST" : "STANDBY", 42, 70);
+    context.fillText(
+      state === "playing"
+        ? "ACTIVE"
+        : state === "over"
+          ? "SIGNAL LOST"
+          : state === "complete"
+            ? "DELIVERY COMPLETE"
+            : "STANDBY",
+      42,
+      70,
+    );
     context.fillStyle = "#688197";
-    context.fillText("DATA SECURED", WIDTH - 155, 52);
-    context.fillStyle = "#e1caff";
+    context.fillText("DATA PACKETS", WIDTH - 155, 52);
+    context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
     context.font = "bold 20px 'DM Mono', monospace";
-    context.fillText(String(score).padStart(3, "0"), WIDTH - 155, 78);
+    context.fillText(`${collectedPackets} / ${packets.length}`, WIDTH - 155, 78);
     context.restore();
   }
 
@@ -418,10 +442,8 @@
   }
 
   function startGame() {
-    score = 0;
-    elapsed = 0;
-    spawnTimer = 0;
-    packets.length = 0;
+    collectedPackets = 0;
+    for (const packet of packets) packet.collected = false;
     player.x = START_NODE.x;
     player.y = START_NODE.y;
     player.nodeIndex = networkNodes.findIndex((node) => node.isStart);
@@ -467,7 +489,6 @@
 
   function update(delta) {
     if (state !== "playing") return;
-    elapsed += delta;
     trailTimer -= delta;
 
     for (let index = playerTrail.length - 1; index >= 0; index -= 1) {
@@ -506,21 +527,14 @@
       trailTimer = 0.035;
     }
 
-    spawnTimer -= delta;
-    if (spawnTimer <= 0) {
-      packets.push({ x: 70 + Math.random() * (WIDTH - 140), y: -15, speed: 105 + Math.random() * 55 });
-      spawnTimer = Math.max(0.42, 1.1 - elapsed * 0.012);
-    }
-
-    for (let index = packets.length - 1; index >= 0; index -= 1) {
-      const packet = packets[index];
-      packet.y += packet.speed * delta;
-      if (Math.hypot(packet.x - player.x, packet.y - player.y) < player.radius + 9) {
-        score += 1;
-        packets.splice(index, 1);
-      } else if (packet.y > HEIGHT + 20) {
-        packets.splice(index, 1);
+    if (player.targetNodeIndex === null) {
+      for (const packet of packets) {
+        if (!packet.collected && packet.nodeIndex === player.nodeIndex) {
+          packet.collected = true;
+          collectedPackets += 1;
+        }
       }
+      if (collectedPackets === packets.length) state = "complete";
     }
   }
 
@@ -530,14 +544,18 @@
     drawInterface();
     drawFrame();
     drawHud();
-    for (const packet of packets) drawPacket(packet);
+    for (const packet of packets) {
+      if (!packet.collected) drawPacket(packet);
+    }
     drawPlayerTrail();
     drawPlayerPacket();
 
     if (state === "ready") {
       drawOverlay("DATA COURIER", "The network is waiting for its runner.", "PRESS SPACE OR ENTER TO DEPLOY");
     } else if (state === "over") {
-      drawOverlay("LINK LOST", `PACKETS SECURED: ${String(score).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
+      drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
+    } else if (state === "complete") {
+      drawOverlay("DATA SECURED", "ALL REQUIRED PACKETS RECOVERED.", "PRESS SPACE OR ENTER TO RUN AGAIN");
     }
   }
 
