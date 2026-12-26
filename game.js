@@ -12,6 +12,7 @@
   const HEIGHT = 540;
   const keys = new Set();
   const LEVEL_ONE = {
+    countdownSeconds: 60,
     energyCapacity: 100,
     energyPerWorldUnit: 0.065,
     switchEnergyCost: 8,
@@ -34,6 +35,7 @@
     switches: [{ id: "A", nodeIndex: 5, routeKey: "1-2", openDuration: 8 }],
   };
   const LEVEL_TWO = {
+    countdownSeconds: 90,
     energyCapacity: 84,
     energyPerWorldUnit: 0.045,
     switchEnergyCost: 6,
@@ -156,6 +158,7 @@
   let state = "ready";
   let collectedPackets = 0;
   let energy = energyCapacity;
+  let remainingTime = LEVEL_ONE.countdownSeconds;
   let deliveryTime = 0;
   let visualTime = 0;
   let pathTime = 0;
@@ -684,12 +687,15 @@
         : "#ff718f";
     context.fillStyle = "#688197";
     context.fillText(`LEVEL 0${currentLevelNumber} / COURIER LINK`, 42, 52);
-    context.fillStyle = state === "depleted" || (state === "playing" && energyRatio <= 0.2)
+    context.fillStyle = state === "depleted" || state === "timedOut" ||
+      (state === "playing" && energyRatio <= 0.2)
       ? "#ff718f"
       : "#6cf7bd";
     context.fillText(
-      state === "depleted"
-        ? "ENERGY DEPLETED"
+      state === "depleted" || state === "timedOut"
+        ? state === "depleted"
+          ? "ENERGY DEPLETED"
+          : "TIME EXPIRED"
         : state === "playing"
           ? energyRatio <= 0.2
             ? "LOW ENERGY"
@@ -710,6 +716,16 @@
       42,
       70,
     );
+    context.font = "8px 'DM Mono', monospace";
+    context.fillStyle = "#688197";
+    context.fillText("TIME LEFT", 280, 52);
+    context.fillStyle = remainingTime <= 10
+      ? "#ff718f"
+      : remainingTime <= 30
+        ? "#f2ae72"
+        : "#6cf7bd";
+    context.font = "bold 20px 'DM Mono', monospace";
+    context.fillText(formatCountdown(remainingTime), 280, 78);
     context.fillStyle = "#688197";
     context.fillText("DATA PACKETS", WIDTH - 155, 52);
     context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
@@ -726,6 +742,13 @@
     context.textAlign = "right";
     context.fillText(`${Math.ceil(energy)}`, WIDTH - 42, 114);
     context.restore();
+  }
+
+  function formatCountdown(secondsRemaining) {
+    const totalSeconds = Math.max(0, Math.ceil(secondsRemaining));
+    const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+    const seconds = String(totalSeconds % 60).padStart(2, "0");
+    return `${minutes}:${seconds}`;
   }
 
   function drawLevelIntro() {
@@ -782,16 +805,22 @@
         ? "AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC."
         : "CYCLE GATES CLOSE FOR 3 OF EVERY 10 SECONDS.",
       WIDTH / 2,
-      365,
+      356,
     );
     context.fillStyle = "#ffcf9f";
     context.fillText(
       `${energyCapacity} ENERGY. MOVEMENT DRAINS IT; EACH SWITCH COSTS ${switchEnergyCost}.`,
       WIDTH / 2,
-      383,
+      374,
+    );
+    context.fillStyle = "#ffcf9f";
+    context.fillText(
+      `TIME LIMIT: ${currentLevel.countdownSeconds} SECONDS. DELIVER BEFORE IT EXPIRES.`,
+      WIDTH / 2,
+      392,
     );
     context.fillStyle = "#7892a7";
-    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 400);
+    context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 408);
     context.fillStyle = "#21d7e7";
     context.font = "500 12px 'DM Mono', monospace";
     context.fillText(
@@ -799,7 +828,7 @@
         ? "PRESS SPACE OR ENTER TO BEGIN"
         : "PLAN THE ROUTE. PRESS SPACE OR ENTER TO DEPLOY",
       WIDTH / 2,
-      423,
+      429,
     );
     context.restore();
   }
@@ -881,6 +910,7 @@
   function resetLevelState() {
     collectedPackets = 0;
     energy = energyCapacity;
+    remainingTime = currentLevel.countdownSeconds;
     deliveryTime = 0;
     pathTime = 0;
     for (const packet of packets) packet.collected = false;
@@ -1045,6 +1075,10 @@
 
     if (arrivedNodeIndex !== null) resolveNodeCollision(arrivedNodeIndex);
     if (state === "playing" && energy <= 0) state = "depleted";
+    if (state === "playing") {
+      remainingTime = Math.max(0, remainingTime - delta);
+      if (remainingTime === 0) state = "timedOut";
+    }
   }
 
   function render(delta) {
@@ -1069,6 +1103,12 @@
       drawDeliveryConfirmation();
     } else if (state === "depleted") {
       drawOverlay("ENERGY DEPLETED", "Courier movement and switch systems are offline.", "PRESS SPACE OR ENTER TO RESTART");
+    } else if (state === "timedOut") {
+      drawOverlay(
+        "TIME EXPIRED",
+        `PACKETS SECURED: ${collectedPackets} / ${packets.length}`,
+        "PRESS SPACE OR ENTER TO RETRY",
+      );
     }
   }
 
