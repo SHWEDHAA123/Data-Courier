@@ -119,6 +119,43 @@ canvas {
   gap: 5px;
 }
 
+.restart-button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid #26495e;
+  border-radius: 3px;
+  background: rgba(7, 18, 30, 0.8);
+  color: #9eb4c6;
+  font: 500 9px "DM Mono", "Courier New", monospace;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.restart-button:hover {
+  border-color: #6cf7bd;
+  color: #6cf7bd;
+  box-shadow: 0 0 12px rgba(108, 247, 189, 0.16);
+}
+
+.restart-button:focus-visible {
+  outline: 2px solid #6cf7bd;
+  outline-offset: 3px;
+}
+
+.restart-button:active {
+  transform: translateY(1px);
+}
+
+.restart-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
 kbd {
   min-width: 18px;
   height: 18px;
@@ -155,7 +192,28 @@ kbd {
   }
 
   .control-hint {
-    gap: 3px;
+    gap: 2px;
+    font-size: 7px;
+  }
+
+  .control-hint kbd {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+  }
+
+  .hint-divider {
+    padding: 0 2px;
+  }
+
+  .restart-button {
+    width: 24px;
+    min-height: 26px;
+    padding: 0;
+  }
+
+  .restart-label {
+    display: none;
   }
 
   .bottombar > span:first-child,

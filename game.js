@@ -3,9 +3,10 @@
 
   const canvas = document.querySelector("#game-canvas");
   const context = canvas?.getContext("2d");
+  const restartButton = document.querySelector("#restart-button");
 
-  if (!canvas || !context) {
-    throw new Error("Data Courier could not initialize its game canvas.");
+  if (!canvas || !context || !restartButton) {
+    throw new Error("Data Courier could not initialize its game canvas and controls.");
   }
 
   const WIDTH = 960;
@@ -1251,6 +1252,14 @@
     initializeAudio();
   }
 
+  function restartCurrentLevel() {
+    if (state === "delivered") {
+      score = Math.max(0, score - lastLevelScore);
+    }
+    keys.clear();
+    startGame();
+  }
+
   function calculateDeliveryScore() {
     const timeBonus = Math.floor(remainingTime) * TIME_SCORE_PER_SECOND;
     const energyBonus = Math.round((energy / energyCapacity) * MAX_ENERGY_SCORE);
@@ -1457,6 +1466,13 @@
   }
 
   function handleKeyDown(event) {
+    if (
+      event.target === restartButton &&
+      (event.key === " " || event.key === "Enter")
+    ) {
+      return;
+    }
+
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) {
       event.preventDefault();
@@ -1525,6 +1541,7 @@
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  restartButton.addEventListener("click", restartCurrentLevel);
   configureLevel(1);
   resizeCanvas();
   animationId = window.requestAnimationFrame(frame);
