@@ -437,26 +437,7 @@
     context.font = "8px 'DM Mono', monospace";
     context.letterSpacing = "1px";
     context.fillStyle = "rgba(117, 153, 177, 0.6)";
-    context.fillText(
-      `LEVEL 0${currentLevelNumber} / ${currentLevelNumber === 1 ? "TRAINING ROUTE" : "SPLIT SIGNAL"}`,
-      43,
-      91,
-    );
-    context.fillText(`ROUTES CYCLE / ${pathCycleSeconds} SEC`, 176, 91);
     context.fillText("ROUTE KEY", 43, HEIGHT - 39);
-    context.fillText(
-      `${packets.length} PACKET${packets.length === 1 ? "" : "S"} / ONE DELIVERY`,
-      WIDTH - 221,
-      HEIGHT - 39,
-    );
-
-    context.strokeStyle = "rgba(67, 120, 146, 0.42)";
-    context.beginPath();
-    context.moveTo(43, 98);
-    context.lineTo(153, 98);
-    context.moveTo(WIDTH - 213, HEIGHT - 46);
-    context.lineTo(WIDTH - 43, HEIGHT - 46);
-    context.stroke();
 
     context.lineWidth = 2;
     context.strokeStyle = "#6cf7bd";
@@ -680,79 +661,103 @@
     context.restore();
   }
 
-  function drawHud() {
+  function drawHudCard(x, label, value, detail, accent, progress = null) {
+    const y = 24;
+    const width = 142;
+    const height = 68;
+    const contentX = x + 12;
+
     context.save();
-    context.font = "11px 'DM Mono', monospace";
+    context.fillStyle = "rgba(5, 14, 25, 0.92)";
+    context.fillRect(x, y, width, height);
+    context.strokeStyle = "rgba(78, 118, 143, 0.52)";
+    context.lineWidth = 1;
+    context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    context.fillStyle = accent;
+    context.fillRect(x, y, 2, height);
+
+    context.textAlign = "left";
     context.letterSpacing = "1px";
+    context.font = "8px 'DM Mono', monospace";
+    context.fillStyle = "#91a9bc";
+    context.fillText(label, contentX, y + 15);
+    context.letterSpacing = "0";
+    context.font = "bold 17px 'DM Mono', monospace";
+    context.fillStyle = "#e5f7ff";
+    context.fillText(value, contentX, y + 36);
+    context.font = "8px 'DM Mono', monospace";
+    context.fillStyle = "#7892a7";
+    context.fillText(detail, contentX, y + 51);
+
+    if (progress !== null) {
+      const barX = contentX;
+      const barY = y + 58;
+      const barWidth = width - 24;
+      context.fillStyle = "rgba(87, 118, 139, 0.26)";
+      context.fillRect(barX, barY, barWidth, 4);
+      context.fillStyle = accent;
+      context.fillRect(barX, barY, barWidth * Math.max(0, Math.min(progress, 1)), 4);
+    }
+    context.restore();
+  }
+
+  function drawHud() {
+    const margin = 34;
+    const gap = 8;
+    const cardWidth = 142;
     const energyRatio = energy / energyCapacity;
+    const timerRatio = remainingTime / currentLevel.countdownSeconds;
+    const timeColor = remainingTime <= 10
+      ? "#ff718f"
+      : remainingTime <= 30
+        ? "#f2ae72"
+        : "#6cf7bd";
     const energyColor = energyRatio > 0.5
       ? "#6cf7bd"
       : energyRatio > 0.2
         ? "#f2ae72"
         : "#ff718f";
-    context.fillStyle = "#688197";
-    context.fillText(`LEVEL 0${currentLevelNumber} / COURIER LINK`, 42, 52);
-    context.fillStyle = state === "depleted" || state === "timedOut" ||
-      (state === "playing" && energyRatio <= 0.2)
-      ? "#ff718f"
-      : "#6cf7bd";
-    context.fillText(
-      state === "depleted" || state === "timedOut"
-        ? state === "depleted"
-          ? "ENERGY DEPLETED"
-          : "TIME EXPIRED"
-        : state === "playing"
-          ? energyRatio <= 0.2
-            ? "LOW ENERGY"
-            : collectedPackets === packets.length
-              ? "DELIVER DATA"
-              : switches.some((routeSwitch) => routeSwitch.openUntil > pathTime)
-                ? currentLevelNumber === 1
-                  ? "GATE OPEN"
-                  : `GATE ${switches.find((routeSwitch) => routeSwitch.openUntil > pathTime).id} OPEN`
-                : packets.length - collectedPackets === 1
-                  ? "COLLECT PACKET"
-                  : `${packets.length - collectedPackets} PACKETS LEFT`
-          : state === "over"
-          ? "SIGNAL LOST"
-          : state === "delivered"
-            ? "DELIVERY SENT"
-            : "STANDBY",
-      42,
-      70,
-    );
-    context.font = "8px 'DM Mono', monospace";
-    context.fillStyle = "#688197";
-    context.fillText("TIME LEFT", 280, 52);
-    context.fillStyle = remainingTime <= 10
-      ? "#ff718f"
-      : remainingTime <= 30
-        ? "#f2ae72"
-        : "#6cf7bd";
-    context.font = "bold 20px 'DM Mono', monospace";
-    context.fillText(formatCountdown(remainingTime), 280, 78);
-    context.font = "8px 'DM Mono', monospace";
-    context.fillStyle = "#688197";
-    context.fillText("SCORE", 480, 52);
-    context.fillStyle = "#e5f7ff";
-    context.font = "bold 20px 'DM Mono', monospace";
-    context.fillText(score.toLocaleString("en-US"), 480, 78);
-    context.fillStyle = "#688197";
-    context.fillText("DATA PACKETS", WIDTH - 155, 52);
-    context.fillStyle = collectedPackets === packets.length ? "#6cf7bd" : "#e1caff";
-    context.font = "bold 20px 'DM Mono', monospace";
-    context.fillText(`${collectedPackets} / ${packets.length}`, WIDTH - 155, 78);
+    const deliveryReady = collectedPackets === packets.length;
+    const deliveryProgress = state === "delivered"
+      ? 1
+      : (collectedPackets / packets.length) * 0.85;
+    const cards = [
+      [
+        "LEVEL",
+        `LEVEL 0${currentLevelNumber}`,
+        currentLevelNumber === 1 ? "TRAINING / 8 SEC CYCLE" : "SPLIT SIGNAL / 10 SEC",
+        "#21d7e7",
+        null,
+      ],
+      ["TOTAL SCORE", score.toLocaleString("en-US"), "CAMPAIGN POINTS", "#a887ff", null],
+      ["TIME REMAINING", formatCountdown(remainingTime), "COUNTDOWN", timeColor, timerRatio],
+      [
+        "ENERGY REMAINING",
+        `${Math.ceil(energy)} / ${energyCapacity}`,
+        "RESERVE",
+        energyColor,
+        energyRatio,
+      ],
+      [
+        "PACKETS COLLECTED",
+        `${collectedPackets} / ${packets.length}`,
+        "DATA MANIFEST",
+        collectedPackets === packets.length ? "#6cf7bd" : "#c2aaff",
+        collectedPackets / packets.length,
+      ],
+      [
+        "DELIVERY PROGRESS",
+        state === "delivered" ? "SENT" : deliveryReady ? "READY" : "LOCKED",
+        state === "delivered" ? "LEVEL COMPLETE" : deliveryReady ? "REACH TERMINAL" : "SECURE ALL PACKETS",
+        state === "delivered" ? "#6cf7bd" : deliveryReady ? "#21d7e7" : "#f2ae72",
+        deliveryProgress,
+      ],
+    ];
 
-    context.font = "8px 'DM Mono', monospace";
-    context.fillStyle = "#688197";
-    context.fillText("ENERGY", WIDTH - 155, 101);
-    context.strokeStyle = "rgba(91, 126, 149, 0.72)";
-    context.strokeRect(WIDTH - 155, 107, 92, 7);
-    context.fillStyle = energyColor;
-    context.fillRect(WIDTH - 154, 108, 90 * energyRatio, 5);
-    context.textAlign = "right";
-    context.fillText(`${Math.ceil(energy)}`, WIDTH - 42, 114);
-    context.restore();
+    cards.forEach((card, index) => {
+      const x = margin + index * (cardWidth + gap);
+      drawHudCard(x, card[0], card[1], card[2], card[3], card[4]);
+    });
   }
 
   function formatCountdown(secondsRemaining) {
