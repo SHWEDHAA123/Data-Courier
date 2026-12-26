@@ -1057,9 +1057,24 @@
     const pulse = 0.94 + Math.sin(age * 4) * 0.04;
 
     context.save();
-    context.fillStyle = "rgba(3, 8, 17, 0.78)";
+    context.fillStyle = "rgba(3, 8, 17, 0.82)";
     context.fillRect(0, 0, WIDTH, HEIGHT);
-    context.translate(WIDTH / 2, HEIGHT / 2 - 48);
+
+    context.fillStyle = "rgba(7, 18, 30, 0.98)";
+    context.fillRect(130, 86, 700, 368);
+    context.strokeStyle = "rgba(108, 247, 189, 0.72)";
+    context.lineWidth = 1;
+    context.strokeRect(130.5, 86.5, 699, 367);
+    context.fillStyle = "#6cf7bd";
+    context.fillRect(130, 86, 46, 2);
+
+    context.textAlign = "center";
+    context.fillStyle = "#6cf7bd";
+    context.font = "9px 'DM Mono', monospace";
+    context.letterSpacing = "2px";
+    context.fillText("SECURE UPLINK / TRANSMISSION ACCEPTED", WIDTH / 2, 124);
+
+    context.translate(WIDTH / 2, HEIGHT / 2 - 85);
     context.scale(0.72 + reveal * 0.28, 0.72 + reveal * 0.28);
     context.globalAlpha = reveal;
     context.strokeStyle = `rgba(108, 247, 189, ${0.48 + pulse * 0.32})`;
@@ -1087,24 +1102,94 @@
 
     context.globalAlpha = reveal;
     context.textAlign = "center";
+    context.letterSpacing = "0";
     context.fillStyle = "#e5f7ff";
-    context.font = "600 34px 'Space Grotesk', sans-serif";
-    context.fillText("DELIVERY CONFIRMED", 0, 92);
+    context.font = "600 32px 'Space Grotesk', sans-serif";
+    context.fillText("DELIVERY CONFIRMED", 0, 100);
     context.fillStyle = "#83a1b7";
-    context.font = "13px 'DM Mono', monospace";
-    context.fillText(
-      `LEVEL SCORE +${lastLevelScore.toLocaleString("en-US")}  /  TOTAL ${score.toLocaleString("en-US")}`,
-      0,
-      119,
-    );
-    context.fillStyle = "#6cf7bd";
     context.font = "12px 'DM Mono', monospace";
     context.fillText(
       currentLevelNumber === 1
-        ? "PRESS SPACE OR ENTER TO LOAD LEVEL 02"
-        : "PRESS SPACE OR ENTER FOR A NEW RUN",
+        ? `LEVEL 01 COMPLETE  /  ${collectedPackets} OF ${packets.length} PACKETS DELIVERED`
+        : "CAMPAIGN COMPLETE  /  ALL PACKETS DELIVERED",
       0,
-      158,
+      129,
+    );
+    context.fillStyle = "#c2aaff";
+    context.font = "11px 'DM Mono', monospace";
+    context.fillText(
+      `LEVEL SCORE +${lastLevelScore.toLocaleString("en-US")}  /  CAMPAIGN TOTAL ${score.toLocaleString("en-US")}`,
+      0,
+      157,
+    );
+    context.fillStyle = "#83a1b7";
+    context.fillText(
+      `TIME ${formatCountdown(remainingTime)}  /  ENERGY ${Math.ceil(energy)} OF ${energyCapacity}`,
+      0,
+      181,
+    );
+    context.fillStyle = "#6cf7bd";
+    context.font = "500 12px 'DM Mono', monospace";
+    context.fillText(
+      currentLevelNumber === 1
+        ? "SPACE OR ENTER  /  CONTINUE TO LEVEL 02"
+        : "SPACE OR ENTER  /  START A NEW CAMPAIGN",
+      0,
+      211,
+    );
+    context.restore();
+  }
+
+  function drawFailureScreen() {
+    const failedByTime = state === "timedOut";
+    const title = failedByTime ? "TIME EXPIRED" : "ENERGY DEPLETED";
+    const explanation = failedByTime
+      ? "The countdown reached zero before delivery."
+      : "Energy reserves ran out before delivery.";
+
+    context.save();
+    context.fillStyle = "rgba(3, 8, 17, 0.84)";
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.fillStyle = "rgba(13, 17, 29, 0.98)";
+    context.fillRect(150, 104, 660, 332);
+    context.strokeStyle = "rgba(255, 113, 143, 0.75)";
+    context.lineWidth = 1;
+    context.strokeRect(150.5, 104.5, 659, 331);
+    context.fillStyle = "#ff718f";
+    context.fillRect(150, 104, 46, 2);
+
+    context.textAlign = "center";
+    context.fillStyle = "#ff718f";
+    context.font = "9px 'DM Mono', monospace";
+    context.letterSpacing = "2px";
+    context.fillText(`COURIER RUN FAILED  /  LEVEL 0${currentLevelNumber}`, WIDTH / 2, 147);
+    context.letterSpacing = "0";
+    context.fillStyle = "#fff0f3";
+    context.font = "600 40px 'Space Grotesk', sans-serif";
+    context.fillText(title, WIDTH / 2, 220);
+    context.fillStyle = "#b8cbd9";
+    context.font = "13px 'DM Mono', monospace";
+    context.fillText(explanation, WIDTH / 2, 256);
+    context.fillStyle = "#e5f7ff";
+    context.font = "11px 'DM Mono', monospace";
+    context.fillText(
+      `PACKETS SECURED  ${collectedPackets} / ${packets.length}`,
+      WIDTH / 2,
+      295,
+    );
+    context.fillStyle = "#83a1b7";
+    context.fillText(
+      `TIME ${formatCountdown(remainingTime)}  /  ENERGY ${Math.ceil(energy)} OF ${energyCapacity}`,
+      WIDTH / 2,
+      321,
+    );
+    context.fillText(`CAMPAIGN SCORE  ${score.toLocaleString("en-US")}`, WIDTH / 2, 346);
+    context.fillStyle = "#ffcfda";
+    context.font = "500 12px 'DM Mono', monospace";
+    context.fillText(
+      `SPACE OR ENTER  /  RETRY LEVEL 0${currentLevelNumber}`,
+      WIDTH / 2,
+      397,
     );
     context.restore();
   }
@@ -1355,14 +1440,8 @@
         drawLevelIntro();
       } else if (state === "over") {
         drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
-      } else if (state === "depleted") {
-        drawOverlay("ENERGY DEPLETED", "Courier movement and switch systems are offline.", "PRESS SPACE OR ENTER TO RESTART");
-      } else if (state === "timedOut") {
-        drawOverlay(
-          "TIME EXPIRED",
-          `PACKETS SECURED: ${collectedPackets} / ${packets.length}`,
-          "PRESS SPACE OR ENTER TO RETRY",
-        );
+      } else if (state === "depleted" || state === "timedOut") {
+        drawFailureScreen();
       }
     }
   }
