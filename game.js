@@ -29,6 +29,7 @@
   ];
   const PACKET_NODE_INDICES = [2, 7, 10];
   const packets = PACKET_NODE_INDICES.map((nodeIndex) => ({ nodeIndex, collected: false }));
+  const DELIVERY_NODE_INDEX = 5;
   const networkLinks = [
     [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
     [6, 7], [7, 8], [8, 9], [9, 10], [10, 11],
@@ -59,6 +60,7 @@
 
   let state = "ready";
   let collectedPackets = 0;
+  let deliveryTime = 0;
   let visualTime = 0;
   let trailTimer = 0;
   let previousTime = 0;
@@ -395,6 +397,53 @@
     context.restore();
   }
 
+  function drawTerminal() {
+    const node = networkNodes[DELIVERY_NODE_INDEX];
+    const unlocked = collectedPackets === packets.length;
+    const color = unlocked ? "#6cf7bd" : "#f2ae72";
+    const pulse = (Math.sin(visualTime * 3) + 1) / 2;
+
+    context.save();
+    context.translate(node.x, node.y);
+    context.strokeStyle = unlocked
+      ? `rgba(108, 247, 189, ${0.24 + pulse * 0.32})`
+      : `rgba(242, 174, 114, ${0.2 + pulse * 0.22})`;
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(0, 0, 22 + pulse * 2, 0, Math.PI * 2);
+    context.stroke();
+
+    context.rotate(visualTime * (unlocked ? 0.22 : 0.1));
+    context.setLineDash([3, 5]);
+    context.strokeStyle = color;
+    context.globalAlpha = 0.42 + pulse * 0.28;
+    context.beginPath();
+    context.arc(0, 0, 18, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    context.globalAlpha = 1;
+    context.rotate(-visualTime * (unlocked ? 0.22 : 0.1));
+
+    context.shadowBlur = 15;
+    context.shadowColor = color;
+    context.fillStyle = "rgba(8, 18, 29, 0.96)";
+    context.strokeStyle = color;
+    context.lineWidth = 1.5;
+    context.fillRect(-12, -12, 24, 24);
+    context.strokeRect(-12, -12, 24, 24);
+    context.shadowBlur = 0;
+
+    context.fillStyle = color;
+    context.fillRect(-6, -6, 12, 2);
+    context.fillRect(-6, -1, 8, 2);
+    context.fillRect(-6, 4, 12, 2);
+    context.fillStyle = "#dceaf5";
+    context.font = "8px 'DM Mono', monospace";
+    context.textAlign = "center";
+    context.fillText(unlocked ? "READY" : "LOCKED", 0, 34);
+    context.restore();
+  }
+
   function drawHud() {
     context.save();
     context.font = "11px 'DM Mono', monospace";
@@ -404,11 +453,13 @@
     context.fillStyle = "#6cf7bd";
     context.fillText(
       state === "playing"
-        ? "ACTIVE"
+        ? collectedPackets === packets.length
+          ? "DELIVERY READY"
+          : "ACTIVE"
         : state === "over"
           ? "SIGNAL LOST"
-          : state === "complete"
-            ? "DELIVERY COMPLETE"
+          : state === "delivered"
+            ? "DELIVERY SENT"
             : "STANDBY",
       42,
       70,
@@ -441,8 +492,57 @@
     context.restore();
   }
 
+  function drawDeliveryConfirmation() {
+    const age = Math.max(0, visualTime - deliveryTime);
+    const reveal = Math.min(age / 0.5, 1);
+    const pulse = 0.94 + Math.sin(age * 4) * 0.04;
+
+    context.save();
+    context.fillStyle = "rgba(3, 8, 17, 0.78)";
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.translate(WIDTH / 2, HEIGHT / 2 - 48);
+    context.scale(0.72 + reveal * 0.28, 0.72 + reveal * 0.28);
+    context.globalAlpha = reveal;
+    context.strokeStyle = `rgba(108, 247, 189, ${0.48 + pulse * 0.32})`;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(0, 0, 34 + Math.sin(age * 3) * 2, 0, Math.PI * 2);
+    context.stroke();
+    context.save();
+    context.rotate(age * 0.5);
+    context.setLineDash([4, 7]);
+    context.beginPath();
+    context.arc(0, 0, 43, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+
+    context.strokeStyle = "#b8ffdc";
+    context.lineWidth = 4;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(-14, 0);
+    context.lineTo(-4, 10);
+    context.lineTo(16, -13);
+    context.stroke();
+
+    context.globalAlpha = reveal;
+    context.textAlign = "center";
+    context.fillStyle = "#e5f7ff";
+    context.font = "600 34px 'Space Grotesk', sans-serif";
+    context.fillText("DELIVERY CONFIRMED", 0, 92);
+    context.fillStyle = "#83a1b7";
+    context.font = "13px 'DM Mono', monospace";
+    context.fillText("MANIFEST SECURED  /  TERMINAL 05", 0, 119);
+    context.fillStyle = "#6cf7bd";
+    context.font = "12px 'DM Mono', monospace";
+    context.fillText("PRESS SPACE OR ENTER TO RUN AGAIN", 0, 158);
+    context.restore();
+  }
+
   function startGame() {
     collectedPackets = 0;
+    deliveryTime = 0;
     for (const packet of packets) packet.collected = false;
     player.x = START_NODE.x;
     player.y = START_NODE.y;
@@ -534,13 +634,20 @@
           collectedPackets += 1;
         }
       }
-      if (collectedPackets === packets.length) state = "complete";
+      if (
+        collectedPackets === packets.length &&
+        player.nodeIndex === DELIVERY_NODE_INDEX
+      ) {
+        state = "delivered";
+        deliveryTime = visualTime;
+      }
     }
   }
 
   function render(delta) {
     drawBackground(delta);
     drawNetwork();
+    drawTerminal();
     drawInterface();
     drawFrame();
     drawHud();
@@ -554,8 +661,8 @@
       drawOverlay("DATA COURIER", "The network is waiting for its runner.", "PRESS SPACE OR ENTER TO DEPLOY");
     } else if (state === "over") {
       drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
-    } else if (state === "complete") {
-      drawOverlay("DATA SECURED", "ALL REQUIRED PACKETS RECOVERED.", "PRESS SPACE OR ENTER TO RUN AGAIN");
+    } else if (state === "delivered") {
+      drawDeliveryConfirmation();
     }
   }
 
