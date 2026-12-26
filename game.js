@@ -10,11 +10,11 @@
 
   const WIDTH = 960;
   const HEIGHT = 540;
-  const ENERGY_CAPACITY = 100;
-  const ENERGY_PER_WORLD_UNIT = 0.065;
-  const SWITCH_ENERGY_COST = 8;
   const keys = new Set();
   const LEVEL_ONE = {
+    energyCapacity: 100,
+    energyPerWorldUnit: 0.065,
+    switchEnergyCost: 8,
     startNodeIndex: 0,
     nodes: [
       { x: 120, y: 360, label: "START", isStart: true },
@@ -33,20 +33,62 @@
     obstacles: [],
     switches: [{ id: "A", nodeIndex: 5, routeKey: "1-2", openDuration: 8 }],
   };
+  const LEVEL_TWO = {
+    energyCapacity: 84,
+    energyPerWorldUnit: 0.045,
+    switchEnergyCost: 6,
+    startNodeIndex: 0,
+    nodes: [
+      { x: 90, y: 420, label: "START", isStart: true },
+      { x: 250, y: 420, label: "NORTH" },
+      { x: 410, y: 420 },
+      { x: 570, y: 420, label: "CACHE A" },
+      { x: 730, y: 420, label: "JUNCTION" },
+      { x: 730, y: 250 },
+      { x: 570, y: 250, label: "CACHE B" },
+      { x: 410, y: 250, label: "UPLINK" },
+      { x: 250, y: 250, label: "BYPASS" },
+      { x: 90, y: 250 },
+    ],
+    links: [
+      [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
+      [5, 6], [6, 7], [7, 8], [8, 9], [7, 9],
+      [1, 8], [3, 6], [4, 7],
+    ],
+    packetNodeIndices: [3, 6],
+    deliveryNodeIndex: 9,
+    pathCycleSeconds: 10,
+    pathClosedSeconds: 3,
+    dynamicRouteOffsets: new Map([["3-4", 1], ["5-6", 4]]),
+    obstacles: [
+      { routeKey: "1-8" },
+      { routeKey: "3-6" },
+      { routeKey: "4-7" },
+      { routeKey: "7-8" },
+    ],
+    switches: [
+      { id: "A", nodeIndex: 2, routeKey: "2-3", openDuration: 18 },
+      { id: "B", nodeIndex: 5, routeKey: "7-9", openDuration: 18 },
+    ],
+  };
   const START_NODE = LEVEL_ONE.nodes[LEVEL_ONE.startNodeIndex];
-  const networkNodes = LEVEL_ONE.nodes;
-  const PACKET_NODE_INDICES = LEVEL_ONE.packetNodeIndices;
-  const packets = PACKET_NODE_INDICES.map((nodeIndex) => ({ nodeIndex, collected: false }));
-  const DELIVERY_NODE_INDEX = LEVEL_ONE.deliveryNodeIndex;
-  const networkLinks = LEVEL_ONE.links;
-  const PATH_CYCLE_SECONDS = LEVEL_ONE.pathCycleSeconds;
-  const PATH_CLOSED_SECONDS = LEVEL_ONE.pathClosedSeconds;
-  const dynamicRouteOffsets = LEVEL_ONE.dynamicRouteOffsets;
-  const networkObstacles = LEVEL_ONE.obstacles;
-  const switches = LEVEL_ONE.switches.map((routeSwitch) => ({
+  let currentLevel = LEVEL_ONE;
+  let currentLevelNumber = 1;
+  let networkNodes = LEVEL_ONE.nodes;
+  let packets = LEVEL_ONE.packetNodeIndices.map((nodeIndex) => ({ nodeIndex, collected: false }));
+  let deliveryNodeIndex = LEVEL_ONE.deliveryNodeIndex;
+  let networkLinks = LEVEL_ONE.links;
+  let pathCycleSeconds = LEVEL_ONE.pathCycleSeconds;
+  let pathClosedSeconds = LEVEL_ONE.pathClosedSeconds;
+  let dynamicRouteOffsets = LEVEL_ONE.dynamicRouteOffsets;
+  let networkObstacles = LEVEL_ONE.obstacles;
+  let switches = LEVEL_ONE.switches.map((routeSwitch) => ({
     ...routeSwitch,
     openUntil: 0,
   }));
+  let energyCapacity = LEVEL_ONE.energyCapacity;
+  let energyPerWorldUnit = LEVEL_ONE.energyPerWorldUnit;
+  let switchEnergyCost = LEVEL_ONE.switchEnergyCost;
 
   function getRouteKey(firstNodeIndex, secondNodeIndex) {
     return firstNodeIndex < secondNodeIndex
@@ -56,6 +98,10 @@
 
   function getRouteStatus(routeKey) {
     const routeSwitch = switches.find((item) => item.routeKey === routeKey);
+    if (networkObstacles.some((obstacle) => obstacle.routeKey === routeKey)) {
+      return { blocked: true, reason: "obstacle", remaining: 0 };
+    }
+
     if (routeSwitch && routeSwitch.openUntil > pathTime) {
       return {
         blocked: false,
@@ -78,23 +124,18 @@
         : { blocked: false, reason: null, remaining: 0 };
     }
 
-    const cyclePosition = (pathTime + offset) % PATH_CYCLE_SECONDS;
-    if (cyclePosition < PATH_CLOSED_SECONDS) {
+    const cyclePosition = (pathTime + offset) % pathCycleSeconds;
+    if (cyclePosition < pathClosedSeconds) {
       return {
         blocked: true,
         reason: "cycle",
-        remaining: PATH_CLOSED_SECONDS - cyclePosition,
+        remaining: pathClosedSeconds - cyclePosition,
       };
     }
     return { blocked: false, reason: null, remaining: 0 };
   }
 
-  const nodeConnections = networkNodes.map(() => []);
-  for (const [fromIndex, toIndex] of networkLinks) {
-    const routeKey = getRouteKey(fromIndex, toIndex);
-    nodeConnections[fromIndex].push({ nodeIndex: toIndex, routeKey });
-    nodeConnections[toIndex].push({ nodeIndex: fromIndex, routeKey });
-  }
+  let nodeConnections = [];
   const particles = Array.from({ length: 85 }, () => ({
     x: Math.random() * WIDTH,
     y: Math.random() * HEIGHT,
@@ -114,7 +155,7 @@
 
   let state = "ready";
   let collectedPackets = 0;
-  let energy = ENERGY_CAPACITY;
+  let energy = energyCapacity;
   let deliveryTime = 0;
   let visualTime = 0;
   let pathTime = 0;
@@ -196,11 +237,14 @@
       );
       const routeStatus = getRouteStatus(routeKey);
       const isTemporarilyBlocked = routeStatus.blocked && !isActive;
+      const isObstacle = routeStatus.reason === "obstacle";
       const isAvailable = player.targetNodeIndex === null &&
         !routeStatus.blocked &&
         (fromIndex === player.nodeIndex || toIndex === player.nodeIndex);
       const color = isActive
         ? "108, 247, 189"
+        : isObstacle
+          ? "255, 113, 143"
         : isTemporarilyBlocked
           ? "242, 174, 114"
         : isAvailable
@@ -235,21 +279,23 @@
         player.targetNodeIndex === null &&
         (fromIndex === player.nodeIndex || toIndex === player.nodeIndex)
       ) {
-        context.fillStyle = "#f2ae72";
+        context.fillStyle = isObstacle ? "#ff718f" : "#f2ae72";
         context.font = "8px 'DM Mono', monospace";
         context.textAlign = "center";
         context.fillText(
           routeStatus.reason === "switch"
             ? `SWITCH ${routeStatus.switchId}`
-            : `WAIT ${Math.ceil(routeStatus.remaining)}s`,
+            : isObstacle
+              ? "OBSTACLE"
+              : `WAIT ${Math.ceil(routeStatus.remaining)}s`,
           (linkStart.x + linkEnd.x) / 2,
           (linkStart.y + linkEnd.y) / 2 - 7,
         );
         context.textAlign = "start";
       }
 
-      if (isTemporarilyBlocked && routeStatus.reason === "switch") {
-        drawFirewallBarrier(linkStart, linkEnd);
+      if (isTemporarilyBlocked && (routeStatus.reason === "switch" || isObstacle)) {
+        drawFirewallBarrier(linkStart, linkEnd, isObstacle ? "#ff718f" : "#f2ae72");
       }
 
       if (isActive) {
@@ -321,7 +367,7 @@
     context.restore();
   }
 
-  function drawFirewallBarrier(start, end) {
+  function drawFirewallBarrier(start, end, color = "#f2ae72") {
     const midpointX = (start.x + end.x) / 2;
     const midpointY = (start.y + end.y) / 2;
     const angle = Math.atan2(end.y - start.y, end.x - start.x) + Math.PI / 2;
@@ -329,9 +375,9 @@
     context.save();
     context.translate(midpointX, midpointY);
     context.rotate(angle);
-    context.fillStyle = "#f2ae72";
+    context.fillStyle = color;
     context.shadowBlur = 12;
-    context.shadowColor = "#f2ae72";
+    context.shadowColor = color;
     context.fillRect(-10, -2, 20, 4);
     context.fillRect(-8, -5, 3, 10);
     context.fillRect(5, -5, 3, 10);
@@ -383,10 +429,18 @@
     context.font = "8px 'DM Mono', monospace";
     context.letterSpacing = "1px";
     context.fillStyle = "rgba(117, 153, 177, 0.6)";
-    context.fillText("LEVEL 01 / TRAINING ROUTE", 43, 91);
-    context.fillText(`ROUTES CYCLE / ${PATH_CYCLE_SECONDS} SEC`, 176, 91);
+    context.fillText(
+      `LEVEL 0${currentLevelNumber} / ${currentLevelNumber === 1 ? "TRAINING ROUTE" : "SPLIT SIGNAL"}`,
+      43,
+      91,
+    );
+    context.fillText(`ROUTES CYCLE / ${pathCycleSeconds} SEC`, 176, 91);
     context.fillText("ROUTE KEY", 43, HEIGHT - 39);
-    context.fillText("ONE PACKET / ONE DELIVERY", WIDTH - 221, HEIGHT - 39);
+    context.fillText(
+      `${packets.length} PACKET${packets.length === 1 ? "" : "S"} / ONE DELIVERY`,
+      WIDTH - 221,
+      HEIGHT - 39,
+    );
 
     context.strokeStyle = "rgba(67, 120, 146, 0.42)";
     context.beginPath();
@@ -571,7 +625,7 @@
   }
 
   function drawTerminal() {
-    const node = networkNodes[DELIVERY_NODE_INDEX];
+    const node = networkNodes[deliveryNodeIndex];
     const unlocked = collectedPackets === packets.length;
     const color = unlocked ? "#6cf7bd" : "#f2ae72";
     const pulse = (Math.sin(visualTime * 3) + 1) / 2;
@@ -622,14 +676,14 @@
     context.save();
     context.font = "11px 'DM Mono', monospace";
     context.letterSpacing = "1px";
-    const energyRatio = energy / ENERGY_CAPACITY;
+    const energyRatio = energy / energyCapacity;
     const energyColor = energyRatio > 0.5
       ? "#6cf7bd"
       : energyRatio > 0.2
         ? "#f2ae72"
         : "#ff718f";
     context.fillStyle = "#688197";
-    context.fillText("LEVEL 01 / COURIER LINK", 42, 52);
+    context.fillText(`LEVEL 0${currentLevelNumber} / COURIER LINK`, 42, 52);
     context.fillStyle = state === "depleted" || (state === "playing" && energyRatio <= 0.2)
       ? "#ff718f"
       : "#6cf7bd";
@@ -640,10 +694,14 @@
           ? energyRatio <= 0.2
             ? "LOW ENERGY"
             : collectedPackets === packets.length
-              ? "DELIVER PACKET"
+              ? "DELIVER DATA"
               : switches.some((routeSwitch) => routeSwitch.openUntil > pathTime)
-                ? "GATE OPEN"
-                : "COLLECT PACKET"
+                ? currentLevelNumber === 1
+                  ? "GATE OPEN"
+                  : `GATE ${switches.find((routeSwitch) => routeSwitch.openUntil > pathTime).id} OPEN`
+                : packets.length - collectedPackets === 1
+                  ? "COLLECT PACKET"
+                  : `${packets.length - collectedPackets} PACKETS LEFT`
           : state === "over"
           ? "SIGNAL LOST"
           : state === "delivered"
@@ -666,11 +724,11 @@
     context.fillStyle = energyColor;
     context.fillRect(WIDTH - 154, 108, 90 * energyRatio, 5);
     context.textAlign = "right";
-    context.fillText(`${Math.ceil(energy)}%`, WIDTH - 42, 114);
+    context.fillText(`${Math.ceil(energy)}`, WIDTH - 42, 114);
     context.restore();
   }
 
-  function drawLevelOneIntro() {
+  function drawLevelIntro() {
     context.save();
     context.fillStyle = "rgba(3, 8, 17, 0.78)";
     context.fillRect(0, 0, WIDTH, HEIGHT);
@@ -690,27 +748,59 @@
     context.fillStyle = "#e5f7ff";
     context.font = "600 34px 'Space Grotesk', sans-serif";
     context.letterSpacing = "0";
-    context.fillText("LEVEL 01: FIRST DELIVERY", WIDTH / 2, 190);
+    context.fillText(
+      currentLevelNumber === 1 ? "LEVEL 01: FIRST DELIVERY" : "LEVEL 02: SPLIT SIGNAL",
+      WIDTH / 2,
+      190,
+    );
 
     context.textAlign = "left";
     context.fillStyle = "#b8cbd9";
     context.font = "12px 'DM Mono', monospace";
-    context.fillText("01  FOLLOW THE CONNECTED ROUTE TO THE DATA NODE", 205, 235);
-    context.fillText("02  ARRIVE ON THE GLOWING PACKET TO COLLECT IT", 205, 267);
-    context.fillText("03  TOUCH SWITCH A TO OPEN THE GATED PATH", 205, 299);
-    context.fillText("04  REACH THE TERMINAL TO COMPLETE DELIVERY", 205, 331);
+    const instructions = currentLevelNumber === 1
+      ? [
+        "01  FOLLOW THE CONNECTED ROUTE TO THE DATA NODE",
+        "02  ARRIVE ON THE GLOWING PACKET TO COLLECT IT",
+        "03  TOUCH SWITCH A TO OPEN THE GATED PATH",
+        "04  REACH THE TERMINAL TO COMPLETE DELIVERY",
+      ]
+      : [
+        "01  COLLECT BOTH CACHES BEFORE REACHING THE TERMINAL",
+        "02  TOUCH SWITCH A TO OPEN THE ROUTE TO CACHE A",
+        "03  SWITCH B OPENS THE FINAL GATE NEAR THE UPLINK",
+        "04  RED FIREWALLS BLOCK SHORTCUTS; WAIT OUT CYCLE GATES",
+      ];
+    instructions.forEach((instruction, index) => {
+      context.fillText(instruction, 205, 235 + index * 32);
+    });
 
     context.textAlign = "center";
     context.fillStyle = "#f2ae72";
     context.font = "10px 'DM Mono', monospace";
-    context.fillText("AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC.", WIDTH / 2, 365);
+    context.fillText(
+      currentLevelNumber === 1
+        ? "AMBER PATHS ARE CLOSED. SWITCH A OPENS THE GATE FOR 8 SEC."
+        : "CYCLE GATES CLOSE FOR 3 OF EVERY 10 SECONDS.",
+      WIDTH / 2,
+      365,
+    );
     context.fillStyle = "#ffcf9f";
-    context.fillText("ENERGY DRAINS WHILE MOVING. SWITCH A COSTS 8.", WIDTH / 2, 383);
+    context.fillText(
+      `${energyCapacity} ENERGY. MOVEMENT DRAINS IT; EACH SWITCH COSTS ${switchEnergyCost}.`,
+      WIDTH / 2,
+      383,
+    );
     context.fillStyle = "#7892a7";
     context.fillText("MOVE WITH ARROWS OR WASD", WIDTH / 2, 400);
     context.fillStyle = "#21d7e7";
     context.font = "500 12px 'DM Mono', monospace";
-    context.fillText("PRESS SPACE OR ENTER TO BEGIN", WIDTH / 2, 423);
+    context.fillText(
+      currentLevelNumber === 1
+        ? "PRESS SPACE OR ENTER TO BEGIN"
+        : "PLAN THE ROUTE. PRESS SPACE OR ENTER TO DEPLOY",
+      WIDTH / 2,
+      423,
+    );
     context.restore();
   }
 
@@ -775,27 +865,69 @@
     context.fillText("DELIVERY CONFIRMED", 0, 92);
     context.fillStyle = "#83a1b7";
     context.font = "13px 'DM Mono', monospace";
-    context.fillText("PACKET SECURED  /  LEVEL 01 COMPLETE", 0, 119);
+    context.fillText(`PACKET MANIFEST SECURED  /  LEVEL 0${currentLevelNumber} COMPLETE`, 0, 119);
     context.fillStyle = "#6cf7bd";
     context.font = "12px 'DM Mono', monospace";
-    context.fillText("PRESS SPACE OR ENTER TO RUN AGAIN", 0, 158);
+    context.fillText(
+      currentLevelNumber === 1
+        ? "PRESS SPACE OR ENTER TO LOAD LEVEL 02"
+        : "PRESS SPACE OR ENTER TO REPLAY LEVEL 01",
+      0,
+      158,
+    );
     context.restore();
   }
 
-  function startGame() {
+  function resetLevelState() {
     collectedPackets = 0;
-    energy = ENERGY_CAPACITY;
+    energy = energyCapacity;
     deliveryTime = 0;
     pathTime = 0;
     for (const packet of packets) packet.collected = false;
     for (const routeSwitch of switches) routeSwitch.openUntil = 0;
-    player.x = START_NODE.x;
-    player.y = START_NODE.y;
-    player.nodeIndex = networkNodes.findIndex((node) => node.isStart);
+    const startNode = networkNodes[currentLevel.startNodeIndex];
+    player.x = startNode.x;
+    player.y = startNode.y;
+    player.nodeIndex = currentLevel.startNodeIndex;
     player.targetNodeIndex = null;
     playerTrail.length = 0;
     trailTimer = 0;
     queuedDirection = null;
+  }
+
+  function configureLevel(levelNumber) {
+    currentLevelNumber = levelNumber;
+    currentLevel = levelNumber === 1 ? LEVEL_ONE : LEVEL_TWO;
+    networkNodes = currentLevel.nodes;
+    packets = currentLevel.packetNodeIndices.map((nodeIndex) => ({
+      nodeIndex,
+      collected: false,
+    }));
+    deliveryNodeIndex = currentLevel.deliveryNodeIndex;
+    networkLinks = currentLevel.links;
+    pathCycleSeconds = currentLevel.pathCycleSeconds;
+    pathClosedSeconds = currentLevel.pathClosedSeconds;
+    dynamicRouteOffsets = currentLevel.dynamicRouteOffsets;
+    networkObstacles = currentLevel.obstacles;
+    switches = currentLevel.switches.map((routeSwitch) => ({
+      ...routeSwitch,
+      openUntil: 0,
+    }));
+    energyCapacity = currentLevel.energyCapacity;
+    energyPerWorldUnit = currentLevel.energyPerWorldUnit;
+    switchEnergyCost = currentLevel.switchEnergyCost;
+    nodeConnections = networkNodes.map(() => []);
+    for (const [fromIndex, toIndex] of networkLinks) {
+      const routeKey = getRouteKey(fromIndex, toIndex);
+      nodeConnections[fromIndex].push({ nodeIndex: toIndex, routeKey });
+      nodeConnections[toIndex].push({ nodeIndex: fromIndex, routeKey });
+    }
+    resetLevelState();
+    state = "ready";
+  }
+
+  function startGame() {
+    resetLevelState();
     state = "playing";
   }
 
@@ -810,9 +942,9 @@
 
   function getNextNode(direction) {
     let bestNodeIndex = null;
-    let bestRouteKey = null;
     let bestAlignment = 0.25;
     for (const connection of nodeConnections[player.nodeIndex]) {
+      if (getRouteStatus(connection.routeKey).blocked) continue;
       const candidate = networkNodes[connection.nodeIndex];
       if (
         candidate.x < player.radius ||
@@ -828,23 +960,20 @@
       if (alignment > bestAlignment) {
         bestAlignment = alignment;
         bestNodeIndex = connection.nodeIndex;
-        bestRouteKey = connection.routeKey;
       }
     }
-    return bestNodeIndex !== null && !getRouteStatus(bestRouteKey).blocked
-      ? bestNodeIndex
-      : null;
+    return bestNodeIndex;
   }
 
   function resolveNodeCollision(nodeIndex) {
     for (const routeSwitch of switches) {
       if (routeSwitch.nodeIndex === nodeIndex) {
-        if (energy < SWITCH_ENERGY_COST) {
+        if (energy < switchEnergyCost) {
           energy = 0;
           state = "depleted";
           return;
         }
-        energy -= SWITCH_ENERGY_COST;
+        energy -= switchEnergyCost;
         routeSwitch.openUntil = pathTime + routeSwitch.openDuration;
       }
     }
@@ -858,7 +987,7 @@
 
     if (
       collectedPackets === packets.length &&
-      nodeIndex === DELIVERY_NODE_INDEX
+      nodeIndex === deliveryNodeIndex
     ) {
       state = "delivered";
       deliveryTime = visualTime;
@@ -891,9 +1020,9 @@
       const travel = Math.min(
         player.speed * delta,
         distance,
-        energy / ENERGY_PER_WORLD_UNIT,
+        energy / energyPerWorldUnit,
       );
-      energy = Math.max(0, energy - travel * ENERGY_PER_WORLD_UNIT);
+      energy = Math.max(0, energy - travel * energyPerWorldUnit);
       moving = travel > 0;
       if (distance <= travel) {
         player.x = target.x;
@@ -933,7 +1062,7 @@
     drawPlayerPacket();
 
     if (state === "ready") {
-      drawLevelOneIntro();
+      drawLevelIntro();
     } else if (state === "over") {
       drawOverlay("LINK LOST", `PACKETS SECURED: ${String(collectedPackets).padStart(3, "0")}`, "PRESS SPACE OR ENTER TO RETRY");
     } else if (state === "delivered") {
@@ -971,7 +1100,11 @@
     if (directionByKey[key]) queuedDirection = directionByKey[key];
 
     if ((key === " " || key === "Enter") && state !== "playing") {
-      startGame();
+      if (state === "delivered") {
+        configureLevel(currentLevelNumber === 1 ? 2 : 1);
+      } else {
+        startGame();
+      }
       return;
     }
     keys.add(key);
@@ -990,6 +1123,7 @@
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  configureLevel(1);
   resizeCanvas();
   animationId = window.requestAnimationFrame(frame);
 
